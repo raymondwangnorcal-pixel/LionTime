@@ -27,9 +27,15 @@ for (const [category, file] of Object.entries(WORKFLOWS)) {
     assert.equal(upload[1], category);
     assert.equal(upload[2], category);
 
-    // Upload comes after the scrape and before the notification summary.
+    // The notice check (DEC-0104) runs after the publish has been verified, against the
+    // live site, and adds to the manifest before it is uploaded; it never fails the job.
+    const check = workflow.indexOf('Check dated notices against the live site');
+    assert.ok(check > workflow.indexOf("Verify the site is serving this run's snapshot"));
+    assert.ok(check < workflow.indexOf('Upload scrape manifest and evidence'));
+    assert.match(workflow, new RegExp(`node scripts/check-schedule-notices\\.mjs --category ${category} --evidence-dir "\\$RUNNER_TEMP/scrape/${category}" --base-url https://lionhour\\.com \\\\\n\\s+\\|\\| echo`));
     assert.ok(workflow.indexOf('id: scrape') < workflow.indexOf('Upload scrape manifest and evidence'));
-    assert.ok(workflow.indexOf('Upload scrape manifest and evidence') < workflow.indexOf('Format notification summary'));
+    // Still inside the scrape job, before the notify job.
+    assert.ok(workflow.indexOf('Upload scrape manifest and evidence') < workflow.indexOf('\n  notify:'));
 
     // Evidence is never committed: no checkout with write, no git push.
     assert.doesNotMatch(workflow, /git (commit|push)/);

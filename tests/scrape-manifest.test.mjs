@@ -9,7 +9,7 @@ import { createScrapeManifest, sha256, FIXABLE_FAILURE_CODES } from '../lib/scra
 
 const now = () => new Date('2026-09-11T12:00:00.000Z');
 
-test('records every source, keeps evidence only for failures, and writes manifest.json before anything exits', async () => {
+test('records every source, keeps evidence for failures and pages for successes, and writes manifest.json before anything exits', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'lionhour-manifest-'));
   const manifest = createScrapeManifest({
     category: 'student-services',
@@ -37,6 +37,10 @@ test('records every source, keeps evidence only for failures, and writes manifes
 
   const byId = Object.fromEntries(onDisk.sources.map(item => [item.sourceId, item]));
   assert.equal(byId.bookstore.evidencePath, null, 'successful sources carry no evidence');
+  // …but keep their page for the schedule-notice check (DEC-0104).
+  assert.equal(byId.bookstore.pagePath, 'pages/bookstore.html');
+  assert.equal(byId.bookstore.pageSha256, createHash('sha256').update('<main>ignored</main>').digest('hex'));
+  assert.equal(byId.health.pagePath, null, 'a failed source keeps its page as evidence instead');
   assert.equal(byId.bookstore.failureCode, null);
   assert.equal(byId.health.evidencePath, 'health.html');
   assert.equal(byId.health.evidenceSha256, createHash('sha256').update('<main>Fall 2026</main>').digest('hex'));
@@ -47,7 +51,8 @@ test('records every source, keeps evidence only for failures, and writes manifes
   assert.equal(byId.lerner.evidencePath, 'lerner.json');
 
   const files = (await readdir(dir)).sort();
-  assert.deepEqual(files, ['health.html', 'lerner.json', 'manifest.json']);
+  assert.deepEqual(files, ['health.html', 'lerner.json', 'manifest.json', 'pages']);
+  assert.equal(await readFile(path.join(dir, 'pages', 'bookstore.html'), 'utf8'), '<main>ignored</main>');
   assert.equal(await readFile(path.join(dir, 'health.html'), 'utf8'), '<main>Fall 2026</main>');
 });
 

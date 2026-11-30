@@ -117,7 +117,7 @@ export async function scrapeStudentServicesHours({
         generated,
         evidence,
       });
-      manifest.record({ sourceId, sourceUrl: source.sourceUrl, result: 'success' });
+      manifest.record({ sourceId, sourceUrl: source.sourceUrl, result: 'success' }, payloadEvidence(source.payload));
       return attempt;
     } catch (error) {
       logger.warn?.(`Student Life ${sourceId} parse failed: ${error?.message || 'unknown parse error'}`);

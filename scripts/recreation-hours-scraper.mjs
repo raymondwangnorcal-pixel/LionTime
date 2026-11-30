@@ -129,7 +129,7 @@ function parseAllSources(acquired, parsers, manifest) {
       firstError ||= invalidSnapshotError(detail);
       return [];
     }
-    manifest.record({ sourceId, sourceUrl, result: 'success' });
+    manifest.record({ sourceId, sourceUrl, result: 'success' }, { body: html });
     return parsed;
   });
   if (firstError) throw firstError;

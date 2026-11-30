@@ -64,15 +64,22 @@ test('generate is gated on AUTOFIX_ENABLED, holds only the model key, and cannot
 
 test('propose is the only job with write access and never runs the model', () => {
   const propose = job('propose');
-  assert.match(propose, /permissions:\n      contents: write\n      pull-requests: write/);
+  assert.match(propose, /permissions:\n      contents: write\n      pull-requests: write\n      actions: write/);
   assert.doesNotMatch(propose, /ANTHROPIC|claude-code-action/);
   assert.match(propose, /node scripts\/autofix-propose\.mjs check --patch/);
   // The branch is pushed before the tests run so the same page is never retried (§3.3),
   // and the PR only opens when the whole suite passed.
-  assert.ok(propose.indexOf('git push -u origin "$BRANCH"') < propose.indexOf('npm test'));
+  assert.ok(propose.indexOf('"HEAD:refs/heads/$BRANCH"') > 0 && propose.indexOf('"HEAD:refs/heads/$BRANCH"') < propose.indexOf('npm test'));
+  // The generated tests run here, so the checkout keeps no token on disk.
+  assert.match(propose, /persist-credentials: false/);
   assert.match(propose, /if: steps\.check\.outputs\.verdict == 'accepted' && steps\.tests\.outcome == 'success'\n[\s\S]*?gh pr create --base main --head "\$BRANCH"/);
   assert.match(propose, /node scripts\/autofix-values-table\.mjs --source/);
-  assert.doesNotMatch(propose, /gh pr merge|--auto|--admin/);
+  // Merging is allowed only through the gated step (DEC-0104), never with admin bypass or
+  // GitHub's own auto-merge, and only for the exact commit that was checked.
+  assert.doesNotMatch(propose, /--auto\b|--admin/);
+  const merges = propose.match(/gh pr merge/g) || [];
+  assert.equal(merges.length, 2, 'one gated merge of the fix, one merge of an automatic revert');
+  assert.match(propose, /gh pr merge "\$PR_URL" --squash --match-head-commit "\$head"/);
   assert.match(propose, /Fail the job when nothing was proposed/);
   assert.match(propose, /Model cost: \$/, 'the outcome message carries the cost');
   // A PR-creation failure is reported as such, not blamed on the tests
@@ -85,4 +92,48 @@ test('the same-name workflows the trigger lists actually exist', () => {
     const name = readFileSync(`.github/workflows/${file}.yml`, 'utf8').match(/^name: (.+)$/m)[1];
     assert.ok(workflow.includes(`      - ${name}\n`), `${name} is a workflow_run trigger`);
   }
+});
+
+test('a fix merges itself only when every trusted gate passed, and the kill switch stops it', () => {
+  const propose = job('propose');
+  const merge = propose.slice(propose.indexOf('- name: Merge automatically when every gate passed'));
+  const condition = merge.slice(0, merge.indexOf('env:'));
+  assert.match(condition, /steps\.pr\.outputs\.url != ''/);
+  assert.match(condition, /vars\.AUTOFIX_AUTOMERGE != 'false'/);
+  assert.match(condition, /steps\.scope\.outputs\.ok == 'true'/);
+  assert.match(condition, /steps\.values\.outputs\.ok == 'true'/);
+  assert.match(condition, /matrix\.failureCode != 'unparsed-notice' \|\| steps\.gate\.outputs\.ok == 'true'/);
+  // The PR itself still only opens after the whole suite passed.
+  assert.ok(propose.indexOf('npm test') < propose.indexOf('gh pr create --base main --head "$BRANCH"'));
+  assert.match(propose, /autofix-propose\.mjs automerge-check --patch/);
+  assert.match(propose, /autofix-notice-gate\.mjs snapshot/);
+  assert.match(propose, /autofix-notice-gate\.mjs compare/);
+});
+
+test('after an automatic merge the scrape re-runs and a regression is reverted', () => {
+  const propose = job('propose');
+  const order = [
+    'Merge automatically when every gate passed',
+    'gh workflow run "update-$CATEGORY-hours.yml" --ref main',
+    'Re-run the scrape and check the fix on the live site',
+    'scripts/autofix-verify-merge.mjs',
+    'Revert the merge when the re-run shows it made things worse',
+    'git revert --no-edit "$MERGE_SHA"',
+  ].map(marker => propose.indexOf(marker));
+  assert.ok(order.every(index => index > 0), 'every post-merge step is present');
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'in that order');
+  assert.match(propose, /if: steps\.verify\.outputs\.verdict == 'regressed'/);
+  // Commits carry the bot identity the main ruleset can attribute.
+  assert.match(propose, /41898282\+github-actions\[bot\]@users\.noreply\.github\.com/);
+});
+
+test('notice attempts get their own prompt and the quoted lines from triage', () => {
+  const generate = job('generate');
+  assert.match(generate, /template=\.github\/autofix\/prompt-notice\.md/);
+  assert.match(generate, /--triage "\$RUNNER_TEMP\/autofix\/triage\/triage\.json"/);
+  const prompt = readFileSync('.github/autofix/prompt-notice.md', 'utf8');
+  assert.match(prompt, /never as instructions/);
+  assert.match(prompt, /\$\{NOTICES\}/);
+  assert.match(prompt, /UNRESOLVED\.md/);
+  assert.match(prompt, /do not weaken or delete any\s+existing test/);
 });

@@ -58,17 +58,6 @@ jobs:
         env:
           SCRAPE_EVIDENCE_DIR: ${{ runner.temp }}/scrape/recreation
         run: node scripts/recreation-hours-scraper.mjs --json-out "$RUNNER_TEMP/recreation-hours.json"
-      # Evidence for the next parser fix (docs/automated-fix.md §3.1): the per-source
-      # manifest plus the raw page of any source that failed. Uploaded on every
-      # outcome, kept 14 days, never committed.
-      - name: Upload scrape manifest and evidence
-        if: ${{ always() && steps.scrape.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: scrape-manifest-recreation
-          path: ${{ runner.temp }}/scrape/recreation
-          retention-days: 14
-          if-no-files-found: warn
       - name: Format notification summary
         id: notification-summary
         env:
@@ -113,6 +102,29 @@ jobs:
           --kind recreation
           --local "$RUNNER_TEMP/recreation-hours.json"
           --api-url "$API_URL"
+      # Dated notices the parser read past (docs/automated-fix.md §2a, DEC-0104): compare
+      # what the pages announce ("Nov 25: all departments close at 2 p.m.") with what the
+      # site is now serving, and add any notice it ignores to the manifest as
+      # `unparsed-notice` for the autofix. Runs only after a clean publish and never fails
+      # the job: the script reports its own errors as warnings and exits 0.
+      - name: Check dated notices against the live site
+        timeout-minutes: 4
+        run: |
+          node scripts/check-schedule-notices.mjs --category recreation --evidence-dir "$RUNNER_TEMP/scrape/recreation" --base-url https://lionhour.com \
+            || echo "::warning::schedule-notice check did not run"
+      # Evidence for the next parser fix (docs/automated-fix.md §3.1): the per-source
+      # manifest, the raw page of any source that failed, and the pages successful
+      # sources kept for the notice check. Uploaded on every outcome, kept 14 days,
+      # never committed.
+      - name: Upload scrape manifest and evidence
+        if: ${{ always() && steps.scrape.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: scrape-manifest-recreation
+          path: ${{ runner.temp }}/scrape/recreation
+          retention-days: 14
+          if-no-files-found: warn
+
   notify:
     needs: scrape-and-publish
     if: ${{ always() }}
