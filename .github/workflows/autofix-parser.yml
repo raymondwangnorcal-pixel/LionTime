@@ -8,11 +8,23 @@ name: Autofix parser
 # Arming: repository variable AUTOFIX_ENABLED == 'true'. Until then triage runs and
 # Telegram gets a "would start" message; generate and propose are skipped.
 #
+# Two kinds of attempt (docs/automated-fix.md §2, §2a):
+#   parse / missing-content — a source failed; the captured failing page is the evidence
+#   unparsed-notice         — a source parsed, but its page announces dated changes the
+#                             published site does not show (DEC-0104)
+#
+# Automatic merge (DEC-0104): a proposed fix merges itself when every trusted gate
+# passes — allowlist, the stricter auto-merge scope, the whole suite, the values table,
+# and for a notice fix proof that the patched parser now moves the flagged dates. The
+# scrape is then re-run and the fix is reverted automatically if the source regresses or
+# the notice is still not on the site. Kill switch: repository variable
+# AUTOFIX_AUTOMERGE = 'false' (PRs are then left for review, as before).
+#
 # Secrets used, by job:
 #   triage   — none (read-only GITHUB_TOKEN)
 #   notify   — LIONTIME_TELEGRAM_BOT_TOKEN, LIONTIME_TELEGRAM_CHAT_ID
 #   generate — ANTHROPIC_API_KEY only; contents: read; the model never sees a write token
-#   propose  — GITHUB_TOKEN with contents/pull-requests write; Telegram secrets; no model
+#   propose  — GITHUB_TOKEN with contents/pull-requests/actions write; Telegram secrets; no model
 
 on:
   workflow_run:
@@ -195,7 +207,13 @@ jobs:
           CATEGORY: ${{ matrix.category }}
         run: |
           set -euo pipefail
-          node scripts/autofix-propose.mjs prompt --source "$SOURCE_ID" \
+          template=.github/autofix/prompt.md
+          extra=()
+          if [ "$FAILURE_CODE" = "unparsed-notice" ]; then
+            template=.github/autofix/prompt-notice.md
+            extra=(--triage "$RUNNER_TEMP/autofix/triage/triage.json")
+          fi
+          node scripts/autofix-propose.mjs prompt --source "$SOURCE_ID" --template "$template" "${extra[@]}" \
             --evidence "tests/fixtures/$FIXTURE_NAME" \
             --error "$FAILURE_CODE: ${DETAIL:-no detail}" \
             --workflow "update-$CATEGORY-hours" --fixture-name "$FIXTURE_NAME" > "$RUNNER_TEMP/autofix/prompt.md"
@@ -255,21 +273,28 @@ jobs:
     needs: [triage, generate]
     if: always() && needs.triage.outputs.count != '0' && vars.AUTOFIX_ENABLED == 'true' && needs.generate.result != 'skipped'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    # The only job with write access, and it never runs the model.
+    # Long enough to wait for the post-merge re-run of the scrape (a queued Mac runner).
+    timeout-minutes: 80
+    # The only job with write access, and it never runs the model. actions: write is for
+    # dispatching the scrape after a merge and reading that run's manifest.
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include: ${{ fromJson(needs.triage.outputs.selected) }}
     steps:
+      # No token left in .git/config: the generated tests run in this job, and with
+      # automatic merge nothing they could read may carry write access. Pushes below
+      # pass the token explicitly.
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -286,6 +311,12 @@ jobs:
         with:
           name: autofix-patch-${{ matrix.sourceId }}
           path: ${{ runner.temp }}/patch
+      - name: Fetch the triage result (notice lists for the gate and the post-merge check)
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: autofix-triage
+          path: ${{ runner.temp }}/autofix
       - name: Check the patch against the allowlist and constraints
         id: check
         env:
@@ -305,21 +336,55 @@ jobs:
             echo "verdict=rejected" >> "$GITHUB_OUTPUT"
             { echo 'reason<<REASON_EOF'; cat "$RUNNER_TEMP/check.err"; echo REASON_EOF; } >> "$GITHUB_OUTPUT"
           fi
+      # What a reviewer used to check by eye, enforced: only the parser, the test file and
+      # one new fixture; no existing test line removed; no export removed; bounded size.
+      - name: Check the patch against the stricter auto-merge scope
+        id: scope
+        if: steps.check.outputs.verdict == 'accepted'
+        env:
+          SOURCE_ID: ${{ matrix.sourceId }}
+        run: |
+          set -uo pipefail
+          if node scripts/autofix-propose.mjs automerge-check --patch "$RUNNER_TEMP/patch/autofix.diff" --source "$SOURCE_ID" 2> "$RUNNER_TEMP/scope.err"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            { echo 'reason<<REASON_EOF'; cat "$RUNNER_TEMP/scope.err"; echo REASON_EOF; } >> "$GITHUB_OUTPUT"
+          fi
       - name: Apply on the attempt branch and push it (so the same page is never retried)
         id: branch
         if: steps.check.outputs.verdict == 'accepted'
         env:
           BRANCH: ${{ matrix.branch }}
           SOURCE_ID: ${{ matrix.sourceId }}
+          PUSH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git config user.name 'lionhour-autofix'
-          git config user.email 'autofix@users.noreply.github.com'
+          # The github-actions bot identity: the main ruleset asks for an extra approval on
+          # commits it cannot attribute to an account, which would stop an automatic merge.
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git checkout -b "$BRANCH"
           git apply --index --whitespace=nowarn "$RUNNER_TEMP/patch/autofix.diff"
           git commit -q -m "autofix($SOURCE_ID): parser update from captured page" \
             -m "Generated by autofix-parser.yml from the scrape manifest evidence. Not reviewed by a person yet; see the pull request checklist."
-          git push -u origin "$BRANCH"
+          git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+      # A notice fix must move the flagged dates. Read the new fixture with the parser as
+      # it was before the patch (a worktree of the commit underneath) to compare against.
+      - name: Record the unpatched parser's reading of the new fixture
+        id: pre
+        if: steps.check.outputs.verdict == 'accepted' && matrix.failureCode == 'unparsed-notice'
+        continue-on-error: true
+        env:
+          SOURCE_ID: ${{ matrix.sourceId }}
+          FIXTURE: ${{ steps.check.outputs.fixture }}
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD~1
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/base/node_modules"
+          cd "$RUNNER_TEMP/base"
+          node scripts/autofix-notice-gate.mjs snapshot --source "$SOURCE_ID" \
+            --fixture "$GITHUB_WORKSPACE/$FIXTURE" --out "$RUNNER_TEMP/pre.json"
       - name: Run the whole suite on the patched tree
         id: tests
         if: steps.check.outputs.verdict == 'accepted'
@@ -336,8 +401,28 @@ jobs:
           SOURCE_ID: ${{ matrix.sourceId }}
           FIXTURE: ${{ steps.check.outputs.fixture }}
         run: |
-          node scripts/autofix-values-table.mjs --source "$SOURCE_ID" --fixture "$FIXTURE" > "$RUNNER_TEMP/values.md" || true
+          if node scripts/autofix-values-table.mjs --source "$SOURCE_ID" --fixture "$FIXTURE" > "$RUNNER_TEMP/values.md" \
+            && ! grep -q 'The parser returned no rows' "$RUNNER_TEMP/values.md"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
           cat "$RUNNER_TEMP/values.md"
+      - name: Prove the patched parser now reads the flagged dates
+        id: gate
+        if: steps.check.outputs.verdict == 'accepted' && steps.tests.outcome == 'success' && matrix.failureCode == 'unparsed-notice'
+        env:
+          SOURCE_ID: ${{ matrix.sourceId }}
+          FIXTURE: ${{ steps.check.outputs.fixture }}
+        run: |
+          set -uo pipefail
+          if [ -f "$RUNNER_TEMP/pre.json" ] && node scripts/autofix-notice-gate.mjs compare --source "$SOURCE_ID" --fixture "$FIXTURE" \
+            --pre "$RUNNER_TEMP/pre.json" --triage "$RUNNER_TEMP/autofix/triage/triage.json" > "$RUNNER_TEMP/gate.json"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$RUNNER_TEMP/gate.json" 2>/dev/null || echo "no pre-patch reading was recorded"
       - name: Open the pull request
         id: pr
         if: steps.check.outputs.verdict == 'accepted' && steps.tests.outcome == 'success'
@@ -363,7 +448,90 @@ jobs:
             echo "error=$(tr '\n' ' ' < "$RUNNER_TEMP/pr-error.txt" | cut -c1-300)" >> "$GITHUB_OUTPUT"
             exit 1
           fi
-      - name: Tell Telegram the outcome (a link to review — no merge button)
+      - name: Merge automatically when every gate passed
+        id: merge
+        if: >-
+          steps.pr.outputs.url != '' && vars.AUTOFIX_AUTOMERGE != 'false'
+          && steps.scope.outputs.ok == 'true' && steps.values.outputs.ok == 'true'
+          && (matrix.failureCode != 'unparsed-notice' || steps.gate.outputs.ok == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+          SOURCE_ID: ${{ matrix.sourceId }}
+          CATEGORY: ${{ matrix.category }}
+        run: |
+          set -uo pipefail
+          head=$(git rev-parse HEAD)
+          # --match-head-commit: merge exactly the commit that was checked, nothing pushed since.
+          if ! gh pr merge "$PR_URL" --squash --match-head-commit "$head" \
+            --subject "autofix($SOURCE_ID): parser update from captured page (auto-merged)" 2> "$RUNNER_TEMP/merge-error.txt"; then
+            echo "error=$(tr '\n' ' ' < "$RUNNER_TEMP/merge-error.txt" | cut -c1-300)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sha=$(gh pr view "$PR_URL" --json mergeCommit --jq .mergeCommit.oid)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+          echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          gh workflow run "update-$CATEGORY-hours.yml" --ref main
+      - name: Re-run the scrape and check the fix on the live site
+        id: verify
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_ID: ${{ matrix.sourceId }}
+          CATEGORY: ${{ matrix.category }}
+          FAILURE_CODE: ${{ matrix.failureCode }}
+          SINCE: ${{ steps.merge.outputs.since }}
+        run: |
+          set -uo pipefail
+          workflow="update-$CATEGORY-hours.yml"
+          run_id=""; conclusion=""
+          for attempt in $(seq 1 120); do
+            sleep 30
+            if [ -z "$run_id" ]; then
+              run_id=$(gh run list --workflow "$workflow" --event workflow_dispatch --limit 10 \
+                --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$SINCE\")] | sort_by(.createdAt) | .[0].databaseId // empty")
+              continue
+            fi
+            status=$(gh run view "$run_id" --json status,conclusion --jq '.status + " " + (.conclusion // "")')
+            case "$status" in completed*) conclusion="${status#completed }"; break ;; esac
+          done
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          if [ -z "$conclusion" ]; then
+            echo 'result={"verdict":"inconclusive","reasons":["the re-run did not finish within an hour"]}' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh run download "$run_id" -n "scrape-manifest-$CATEGORY" -D "$RUNNER_TEMP/rerun" || true
+          result=$(node scripts/autofix-verify-merge.mjs --manifest "$RUNNER_TEMP/rerun/manifest.json" --source "$SOURCE_ID" \
+            --failure-code "$FAILURE_CODE" --triage "$RUNNER_TEMP/autofix/triage/triage.json" --conclusion "$conclusion")
+          echo "$result"
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          echo "verdict=$(node -p 'JSON.parse(process.argv[1]).verdict' "$result")" >> "$GITHUB_OUTPUT"
+      - name: Revert the merge when the re-run shows it made things worse
+        id: revert
+        if: steps.verify.outputs.verdict == 'regressed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_ID: ${{ matrix.sourceId }}
+          CATEGORY: ${{ matrix.category }}
+          MERGE_SHA: ${{ steps.merge.outputs.sha }}
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          set -uo pipefail
+          revert_branch="autofix-revert/${BRANCH#autofix/}"
+          git fetch origin main
+          git checkout -B "$revert_branch" origin/main
+          git revert --no-edit "$MERGE_SHA"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$revert_branch"
+          url=$(gh pr create --base main --head "$revert_branch" \
+            --title "Revert autofix($SOURCE_ID): the re-run did not confirm the fix" \
+            --body "Automatic revert of $MERGE_SHA. The scrape re-run after the merge did not confirm the fix; see the autofix run for the verdict. The attempt branch $BRANCH is kept, so the same page is not retried until it is deleted.")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          if gh pr merge "$url" --squash; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            gh workflow run "update-$CATEGORY-hours.yml" --ref main
+          fi
+      - name: Tell Telegram the outcome
         if: always()
         env:
           SOURCE_ID: ${{ matrix.sourceId }}
@@ -374,6 +542,18 @@ jobs:
           PR_ERROR: ${{ steps.pr.outputs.error }}
           PR_OUTCOME: ${{ steps.pr.outcome }}
           BRANCH: ${{ matrix.branch }}
+          MERGED: ${{ steps.merge.outputs.merged }}
+          MERGE_ERROR: ${{ steps.merge.outputs.error }}
+          SCOPE_REASON: ${{ steps.scope.outputs.reason }}
+          SCOPE_OK: ${{ steps.scope.outputs.ok }}
+          VALUES_OK: ${{ steps.values.outputs.ok }}
+          GATE_OK: ${{ steps.gate.outputs.ok }}
+          FAILURE_CODE: ${{ matrix.failureCode }}
+          MERGE_VERDICT: ${{ steps.verify.outputs.verdict }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+          REVERT_URL: ${{ steps.revert.outputs.url }}
+          REVERT_MERGED: ${{ steps.revert.outputs.merged }}
+          AUTOMERGE: ${{ vars.AUTOFIX_AUTOMERGE }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.LIONTIME_TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.LIONTIME_TELEGRAM_CHAT_ID }}
@@ -382,8 +562,21 @@ jobs:
           if [ -f "$RUNNER_TEMP/patch/cost.json" ]; then
             cost=$(node -p 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); c.costUsd == null ? "" : ` Model cost: $${c.costUsd.toFixed(2)} (${c.turns} turns${c.denials ? ", " + c.denials + " denied tool calls" : ""}).`' "$RUNNER_TEMP/patch/cost.json" 2>/dev/null || true)
           fi
-          if [ -n "$PR_URL" ]; then
-            message="Autofix for $SOURCE_ID is ready to review: $PR_URL"$'\n'"Read the values table, then the diff. Merge on GitHub; then /rerun the scrape.$cost"
+          reasons=$(node -p '(() => { try { return (JSON.parse(process.argv[1]).reasons || []).join("; "); } catch { return ""; } })()' "$VERIFY_RESULT" 2>/dev/null || true)
+          held=""
+          [ "$SCOPE_OK" = "false" ] && held="outside the auto-merge scope: $(echo "$SCOPE_REASON" | tr '\n' ' ' | cut -c1-200)"
+          [ -z "$held" ] && [ "$VALUES_OK" = "false" ] && held="the values table did not render"
+          [ -z "$held" ] && [ "$FAILURE_CODE" = "unparsed-notice" ] && [ "$GATE_OK" != "true" ] && held="the patched parser does not change the flagged dates"
+          [ -z "$held" ] && [ "$AUTOMERGE" = "false" ] && held="AUTOFIX_AUTOMERGE is off"
+          [ -z "$held" ] && [ -n "$MERGE_ERROR" ] && held="GitHub refused the merge: $MERGE_ERROR"
+          if [ "$MERGED" = "true" ] && [ "$MERGE_VERDICT" = "regressed" ]; then
+            message="Autofix for $SOURCE_ID merged on its own, but the scrape re-run did not confirm it ($reasons). Reverted: ${REVERT_URL:-revert PR could not be opened}${REVERT_MERGED:+ (merged)}. The attempt branch stays, so it is not retried. $PR_URL$cost"
+          elif [ "$MERGED" = "true" ] && [ "$MERGE_VERDICT" = "confirmed" ]; then
+            message="Autofix for $SOURCE_ID merged on its own and is live: $reasons. $PR_URL$cost"
+          elif [ "$MERGED" = "true" ]; then
+            message="Autofix for $SOURCE_ID merged on its own; the re-run could not confirm it either way (${reasons:-no verdict}). Worth a look: $PR_URL$cost"
+          elif [ -n "$PR_URL" ]; then
+            message="Autofix for $SOURCE_ID is ready to review (not merged automatically: ${held:-a gate did not pass}): $PR_URL"$'\n'"Read the values table, then the diff. Merge on GitHub; then /rerun the scrape.$cost"
           elif [ "$VERDICT" = "accepted" ] && [ "$TESTS" = "success" ]; then
             message="Autofix for $SOURCE_ID passed the checks and the full suite on $BRANCH, but the pull request could not be opened: ${PR_ERROR:-unknown error}. Open it from the branch on GitHub, or fix the setting and re-run.$cost $RUN_URL"
           elif [ "$VERDICT" = "accepted" ]; then

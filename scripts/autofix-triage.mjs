@@ -89,7 +89,8 @@ async function main() {
     const delimiter = `EOF_${Date.now()}`;
     await appendFile(process.env.GITHUB_OUTPUT, [
       `count=${result.selected.length}`,
-      `selected=${JSON.stringify(result.selected)}`,
+      // The matrix gets flat values only; the notice list lives in triage.json.
+      `selected=${JSON.stringify(result.selected.map(({ notices, ...item }) => item))}`,
       `notify=${shouldNotify(result)}`,
       `message<<${delimiter}`, message, delimiter, '',
     ].join('\n'));

@@ -112,7 +112,17 @@ class ScrapeManifest:
             "evidencePath": None,
             "evidenceSha256": None,
             "evidenceBytes": None,
+            "pagePath": None,
+            "pageSha256": None,
         }
+        if not failed and evidence:
+            # Kept for the schedule-notice check (lib/schedule-notices.js, DEC-0104).
+            data = evidence.encode("utf-8")
+            if len(data) <= MAX_EVIDENCE_BYTES:
+                item["pagePath"] = f"pages/{self._stem(item['sourceId'])}.{extension.lstrip('.')}"
+                item["pageSha256"] = hashlib.sha256(data).hexdigest()
+                if self.directory is not None:
+                    self._pending.append((item["pagePath"], data))
         if failed and evidence:
             data = evidence.encode("utf-8")
             item["evidenceSha256"] = hashlib.sha256(data).hexdigest()
@@ -151,6 +161,7 @@ class ScrapeManifest:
         if self.directory is not None:
             self.directory.mkdir(parents=True, exist_ok=True)
             for filename, data in self._pending:
+                (self.directory / filename).parent.mkdir(parents=True, exist_ok=True)
                 (self.directory / filename).write_bytes(data)
             self._pending.clear()
             (self.directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -524,7 +535,7 @@ def scrape_library(
             manifest.record("barnard-holiday", "failure", source_url=definition["holiday_url"],
                             failure_code="parse", detail=str(exc), evidence=str(holiday_soup))
             return fail("parse", f"Barnard holiday hours: {exc}")
-        manifest.record("barnard-holiday", "success", source_url=definition["holiday_url"])
+        manifest.record("barnard-holiday", "success", source_url=definition["holiday_url"], evidence=str(holiday_soup))
         date_hours = {
             date_value: None if date_value in holiday_closures else interval
             for date_value, interval in date_hours.items()
@@ -544,7 +555,7 @@ def scrape_library(
         manifest.record(source_id, "failure", source_url=source_url, failure_code="parse",
                         detail="unapproved overnight interval; embedded fallback schedule used", evidence=page_html)
         return _embedded_fallback_entry(definition)
-    manifest.record(source_id, "success", source_url=source_url)
+    manifest.record(source_id, "success", source_url=source_url, evidence=page_html)
     entry = {
         "id": definition["id"],
         "name": definition["name"],

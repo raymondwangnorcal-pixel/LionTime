@@ -1,4 +1,10 @@
-# Automated parser fixes — design (v2.1)
+# Automated parser fixes — design (v2.2)
+
+> **2026-11-30 (v2.2, DEC-0104):** the autofix now also acts on *unparsed dated notices*
+> (§2a) and merges its own fixes when every trusted gate passes, with a post-merge
+> re-scrape and automatic revert (§5a). Kill switch: repository variable
+> `AUTOFIX_AUTOMERGE = false`. Sections below that say a person must read every diff
+> describe v2.1 and still apply to any PR that fails a gate.
 
 Status: **live** (2026-09-11). All six build-order steps are done. Every scrape run
 uploads a `scrape-manifest-<category>` artifact; `autofix-parser.yml` triages it after
@@ -60,6 +66,42 @@ decides what to do with the diff.
 | `missing-content` | Page loaded but the expected data was absent | Yes, but only if the evidence contains the venue's name — otherwise it is a source outage, not a parser bug (R15) |
 | `navigation` / `timeout` | Runner offline, no network (the Mac) | No — Telegram only |
 | `challenge` | Cloudflare / managed security challenge | No — Telegram only |
+
+## 2a. Unparsed dated notices (DEC-0104)
+
+A source can parse "successfully" while ignoring the one line that matters this week.
+All five Thanksgiving 2026 misses (DEC-0103) were that: Columbia Health's dated alert
+list, the Bookstore's starred days, Butler's "Beginning 11AM" cell, Café East and Grace
+Dodge. Nothing failed, so the manifest had nothing fixable.
+
+1. **Pages are kept for successes too.** `manifest.record(…, { body })` on a success
+   writes the page to `pages/<sourceId>.<ext>` and names it in `pagePath` (`scrape.py`
+   mirrors this). The Dining locations feed and Barnard's rendered weeks are skipped:
+   they are dated rows the parser already reads row by row.
+2. **After a verified publish**, `scripts/check-schedule-notices.mjs` reads those pages
+   and the category's public endpoint(s) — what students actually see — and runs
+   `lib/schedule-notices.js`:
+   - `findNotices` keeps sentences that name a date inside the 14-day window (month
+     names, ranges, `11/28/2026`, ISO dates, holiday names such as "Thanksgiving Break"
+     = Wed–Sun) *and* a deviation word (closed, close at, beginning, holiday, private
+     event, by appointment …). "Open 24 hours" alone is not a deviation; "resumes",
+     "regular hours" and "will open on <date>" name an ordinary day and are dropped.
+   - `checkNotices` picks the venues the line names (else every venue the source
+     feeds) and asks whether the published day shows a trace: closed when the line
+     says closed, a boundary at a time that is **new** that day, or a day that differs
+     from the same weekday a week away. One venue with a trace, or one date of a
+     multi-date line with a trace, accounts for the whole line.
+3. A notice with no trace becomes a manifest `notices[]` entry with
+   `failureCode: unparsed-notice`, the page as evidence, and `noticeKey` — a hash of the
+   notice set, so a page whose bytes change every scrape is still one attempt.
+4. Triage routes it with the same dedupe / cooldown / ceiling as a failure; generate
+   uses `.github/autofix/prompt-notice.md`, which quotes the lines (as untrusted data)
+   and asks for dated exceptions on exactly those dates, with a test that also pins the
+   following week's regular hours.
+
+**Not catchable this way:** changes that only exist as structured data (the Dining
+feed's epoch-dated periods — Grace Dodge 11/24) and fixes outside parser files (Café
+East following Lerner, a resolver link). Those still need a person.
 
 ## 3. Architecture
 
@@ -261,6 +303,41 @@ The reviewer compares that table to the official page, **then reads the diff**. 
 body includes a short checklist: no new imports; no `fetch`/`child_process`; changes
 confined to parsing; fixture header has URL and date. A PR that fails the allowlist
 never gets this far.
+
+## 5a. Automatic merge (DEC-0104)
+
+The owner asked for fixes to land without waiting on review. The checks a reviewer did
+by eye are now trusted steps in the `propose` job, and every one must pass:
+
+| Gate | Step | What it proves |
+| --- | --- | --- |
+| Allowlist + constraint scan | `autofix-propose.mjs check` | as before (§3) |
+| Auto-merge scope | `autofix-propose.mjs automerge-check` | only the registered parser, its test file and one new fixture; no existing test line removed; no export removed; no filesystem access; ≤ 250 added parser lines |
+| Whole suite | `npm test` + `test_scrape.py` | as before |
+| Values table | `autofix-values-table.mjs` exits 0 with rows | the patched parser produces values on the new page |
+| Date gate (notices only) | `autofix-notice-gate.mjs snapshot` / `compare` | the parser before and after the patch, on the same fixture: every flagged line has a date the patched parser now treats differently |
+
+Then `gh pr merge --squash --match-head-commit <checked sha>` (no `--admin`, no GitHub
+auto-merge), commits carry the `github-actions[bot]` identity the main ruleset can
+attribute, and the category's scrape is dispatched. The job waits for that run
+(up to an hour — the Mac runner may be busy), downloads its manifest, and
+`autofix-verify-merge.mjs` decides:
+
+- **confirmed** — the source scraped and, for a notice fix, none of its notices is still
+  unreflected → Telegram: "merged on its own and is live".
+- **regressed** — the source now fails to parse, the run failed, or a notice is still
+  there → a revert PR (`autofix-revert/<source>/<hash>`) is opened and merged, the scrape
+  is dispatched again, Telegram says so. The attempt branch stays, so it is not retried.
+- **inconclusive** — blocked, cancelled, or no notice check recorded → no revert;
+  Telegram asks for a look.
+
+A PR that fails any gate is left open for review exactly as in v2.1, and Telegram names
+the gate. `AUTOFIX_AUTOMERGE = false` (repository variable) turns merging off entirely.
+
+**Residual risk** (DEC-0071, revisited): merged generated code now reaches the Mac
+runner without a human read. The gates bound what a patch can contain, and the
+forbidden-API scan still applies, but a dedicated unprivileged macOS user for the
+runner is the recommended next step.
 
 ## 6. Build order
 

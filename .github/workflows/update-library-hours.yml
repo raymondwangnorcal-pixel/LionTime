@@ -39,17 +39,6 @@ jobs:
         env:
           SCRAPE_EVIDENCE_DIR: ${{ runner.temp }}/scrape/library
         run: set -o pipefail; python scrape.py --json-out "$RUNNER_TEMP/library-hours.json" 2>&1 | tee "$RUNNER_TEMP/library-scrape.log"
-      # Evidence for the next parser fix (docs/automated-fix.md §3.1): the per-source
-      # manifest plus the raw page of any source that failed. Uploaded on every
-      # outcome, kept 14 days, never committed.
-      - name: Upload scrape manifest and evidence
-        if: ${{ always() && steps.scrape.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: scrape-manifest-library
-          path: ${{ runner.temp }}/scrape/library
-          retention-days: 14
-          if-no-files-found: warn
       # 2026-10-04..10-06: every run was rejected for "science_engineering: overnight hours
       # are not allowed" and Telegram only ever said "Library workflow failed". Say why.
       - name: Summarize a rejected scrape
@@ -106,6 +95,30 @@ jobs:
           --kind library
           --local "$RUNNER_TEMP/library-hours.json"
           --api-url "$API_URL"
+      # Dated notices the parser read past (docs/automated-fix.md §2a, DEC-0104): compare
+      # what the pages announce ("Nov 25: all departments close at 2 p.m.") with what the
+      # site is now serving, and add any notice it ignores to the manifest as
+      # `unparsed-notice` for the autofix. Runs only after a clean publish and never fails
+      # the job: the script reports its own errors as warnings and exits 0.
+      - name: Check dated notices against the live site
+        timeout-minutes: 4
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund >/dev/null || true
+          node scripts/check-schedule-notices.mjs --category library --evidence-dir "$RUNNER_TEMP/scrape/library" --base-url https://lionhour.com \
+            || echo "::warning::schedule-notice check did not run"
+      # Evidence for the next parser fix (docs/automated-fix.md §3.1): the per-source
+      # manifest, the raw page of any source that failed, and the pages successful
+      # sources kept for the notice check. Uploaded on every outcome, kept 14 days,
+      # never committed.
+      - name: Upload scrape manifest and evidence
+        if: ${{ always() && steps.scrape.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: scrape-manifest-library
+          path: ${{ runner.temp }}/scrape/library
+          retention-days: 14
+          if-no-files-found: warn
+
   notify:
     needs: scrape-and-publish
     if: ${{ always() }}

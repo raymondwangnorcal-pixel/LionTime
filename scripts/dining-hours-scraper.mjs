@@ -522,7 +522,7 @@ async function acquireArticleAttempt(page, sourceId, now, manifest) {
     } catch (error) {
       throw new SourceAcquisitionError('parse', `${sourceId} article could not be parsed: ${error?.message || 'error'}`, { body: html, extension: 'html' });
     }
-    return recordAttempt(manifest, successAttempt(sourceId, attemptedAt, payload));
+    return recordAttempt(manifest, successAttempt(sourceId, attemptedAt, payload), { evidence: { body: html, extension: 'html' } });
   } catch (error) {
     const code = failureCode(error);
     if (sourceId === 'labor-day-2026' && code === 'challenge') {
@@ -548,7 +548,7 @@ async function acquireCafeEastAttempt(page, now, manifest) {
       throw new SourceAcquisitionError('missing-content', 'Café East main content is empty', await pageEvidence(page));
     }
     try {
-      return recordAttempt(manifest, successAttempt(sourceId, attemptedAt, parseCafeEastPage(text)));
+      return recordAttempt(manifest, successAttempt(sourceId, attemptedAt, parseCafeEastPage(text)), { evidence: { body: text, extension: 'txt' } });
     } catch (error) {
       throw new SourceAcquisitionError('parse', `Café East hours could not be parsed: ${error?.message || 'error'}`, { body: text, extension: 'txt' });
     }

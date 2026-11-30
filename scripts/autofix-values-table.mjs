@@ -109,7 +109,7 @@ export function renderValues(sourceId, output) {
   return `_No table renderer for this shape; parser output (truncated):_\n\n\`\`\`json\n${json.slice(0, 6000)}${json.length > 6000 ? '\n…' : ''}\n\`\`\``;
 }
 
-async function runParser(sourceId, fixturePath, root) {
+export async function runParser(sourceId, fixturePath, root) {
   const entry = AUTOFIX_SOURCES[sourceId];
   if (!entry) throw new Error(`unknown source ${sourceId}`);
   if (entry.parserKind === 'python') {

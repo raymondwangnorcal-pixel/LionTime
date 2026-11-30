@@ -22,8 +22,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { checkPatch, parsePatch, sanitiseEvidence, sanitiseTextEvidence } from '../lib/autofix-propose.js';
+import { checkAutoMerge, checkPatch, parsePatch, sanitiseEvidence, sanitiseTextEvidence } from '../lib/autofix-propose.js';
 import { AUTOFIX_SOURCES } from '../lib/autofix-sources.js';
+import { describeNotices } from '../lib/schedule-notices.js';
 
 function arg(name, fallback = null) {
   const index = process.argv.indexOf(name);
@@ -83,7 +84,16 @@ async function main() {
     const entry = source(sourceId);
     const template = await readFile(arg('--template', '.github/autofix/prompt.md'), 'utf8');
     const today = new Date().toISOString().slice(0, 10);
+    // Unparsed-notice attempts (DEC-0104): the quoted lines come from triage.json.
+    let notices = [];
+    if (arg('--triage')) {
+      const triage = JSON.parse(await readFile(arg('--triage'), 'utf8'));
+      notices = (triage.selected || []).find(item => item.sourceId === sourceId)?.notices || [];
+    }
     process.stdout.write(renderPrompt(template, {
+      // Quoted page text sits inside a fenced block; a backtick in it must not close the fence.
+      NOTICES: notices.length ? describeNotices(notices, 12).replace(/`/g, "'") : '(none recorded)',
+      DATES: [...new Set(notices.map(notice => notice.date))].join(', ') || arg('--dates', '(see above)'),
       SOURCE_ID: sourceId,
       WORKFLOW: arg('--workflow', `update-${entry.category}-hours`),
       ERROR: arg('--error', 'unknown'),
@@ -100,6 +110,18 @@ async function main() {
     const entry = source(sourceId);
     const patch = await readFile(arg('--patch'), 'utf8');
     const result = checkPatch(patch, { category: entry.category, parserFile: entry.parserFile, testFile: entry.testFile });
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    if (!result.ok) {
+      for (const violation of result.violations) process.stderr.write(`✗ ${violation}\n`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (command === 'automerge-check') {
+    const sourceId = arg('--source');
+    const entry = source(sourceId);
+    const patch = await readFile(arg('--patch'), 'utf8');
+    const result = checkAutoMerge(patch, { parserFile: entry.parserFile, testFile: entry.testFile });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     if (!result.ok) {
       for (const violation of result.violations) process.stderr.write(`✗ ${violation}\n`);
