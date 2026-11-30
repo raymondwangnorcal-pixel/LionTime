@@ -3,7 +3,9 @@
 > **2026-11-30 (v2.2, DEC-0104):** the autofix now also acts on *unparsed dated notices*
 > (§2a) and merges its own fixes when every trusted gate passes, with a post-merge
 > re-scrape and automatic revert (§5a). Kill switch: repository variable
-> `AUTOFIX_AUTOMERGE = false`. Sections below that say a person must read every diff
+> `AUTOFIX_AUTOMERGE = false`. Model attempts now run on the owner's Claude plan
+> (`CLAUDE_CODE_OAUTH_TOKEN`), not a per-call API key; the cost figures in §7 are the
+> API-equivalent size of an attempt, not a bill. Sections below that say a person must read every diff
 > describe v2.1 and still apply to any PR that fails a gate.
 
 Status: **live** (2026-09-11). All six build-order steps are done. Every scrape run
@@ -122,7 +124,7 @@ autofix-parser.yml   (workflow_run on the four scrape workflows, any conclusion)
   │     output the list
   │
   ├─ job "generate"    (needs triage; NO contents:write, NO PAT, NO publish secret;
-  │                     `permissions: {}` plus ANTHROPIC_API_KEY only)                 ← R1
+  │                     `permissions: {}` plus the model credential only)              ← R1
   │     checkout at the scrape's commit (read-only token)
   │     run claude-code-action with the prompt in §4
   │     the action's only output is a patch file uploaded as an artifact
@@ -200,18 +202,21 @@ manifest is the only place the per-source result actually lives.
 | --- | --- | --- |
 | triage | `contents: read`, `actions: read`, `pull-requests: read` | none |
 | notify | none | `LIONTIME_TELEGRAM_BOT_TOKEN`, `LIONTIME_TELEGRAM_CHAT_ID` |
-| generate | `contents: read` (checkout only) | `ANTHROPIC_API_KEY` |
+| generate | `contents: read` (checkout only), `id-token: write` (the action's token exchange) | `CLAUDE_CODE_OAUTH_TOKEN` (was `ANTHROPIC_API_KEY` until DEC-0104) |
 | propose | `contents: write`, `pull-requests: write` | Telegram secrets; otherwise `GITHUB_TOKEN` only |
 
 `LIBRARY_HOURS_UPDATE_SECRET` is referenced by none of them.
 
-Setup (once): add `ANTHROPIC_API_KEY` as a **repository secret** (Settings → Secrets and
+Setup (once, as of DEC-0104): run `claude setup-token` on a machine signed in to the
+owner's Claude plan and add the token as the **repository secret** `CLAUDE_CODE_OAUTH_TOKEN`
+— attempts then count against the plan's usage limits and are not billed per call.
+(Originally: add `ANTHROPIC_API_KEY` as a **repository secret** (Settings → Secrets and
 variables → Actions → Secrets), `AUTOFIX_ENABLED` as a **repository variable** (same
 page, Variables tab), and tick **Settings → Actions → General → Workflow permissions →
 "Allow GitHub Actions to create and approve pull requests"** — without it `gh pr create`
 fails with "GitHub Actions is not permitted to create or approve pull requests" even
 though the job has `pull-requests: write`. The key is read by the generate job only. `tests/autofix-workflow.test.mjs`
-fails if any other job ever references it, or if generate gains a write permission.
+fails if any other job ever references it, or if generate gains a write permission.)
 
 ### 3.5 As built — deviations from the design above (2026-09-11)
 
