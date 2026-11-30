@@ -24,15 +24,18 @@ test('triage reads the manifest with read-only permissions and no secrets', () =
   assert.match(triage, /run-id: \$\{\{ steps\.source\.outputs\.run_id \}\}/);
   assert.match(triage, /node scripts\/autofix-triage\.mjs --manifest/);
   assert.doesNotMatch(triage, /secrets\./);
-  assert.doesNotMatch(triage, /ANTHROPIC/);
+  assert.doesNotMatch(triage, /ANTHROPIC|CLAUDE_CODE_OAUTH_TOKEN/);
 });
 
-test('generate is gated on AUTOFIX_ENABLED, holds only the model key, and cannot write or publish', () => {
+test('generate is gated on AUTOFIX_ENABLED, holds only the Claude plan token, and cannot write or publish', () => {
   const generate = job('generate');
   assert.match(generate, /if: needs\.triage\.outputs\.count != '0' && vars\.AUTOFIX_ENABLED == 'true'/);
-  assert.match(generate, /permissions:\n      contents: read\n/);
-  assert.doesNotMatch(generate, /contents: write|pull-requests: write/);
-  assert.match(generate, /anthropic_api_key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
+  // contents: read, plus the OIDC identity the action's subscription-token exchange needs.
+  assert.match(generate, /permissions:\n      contents: read\n      id-token: write\n    strategy:/);
+  assert.doesNotMatch(generate, /contents: write|pull-requests: write|actions: write/);
+  // The owner's Claude plan, never a per-call API key (DEC-0104).
+  assert.match(generate, /claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}/);
+  assert.doesNotMatch(workflow, /ANTHROPIC_API_KEY|anthropic_api_key/);
   assert.doesNotMatch(generate, /LIONTIME_TELEGRAM|LIBRARY_HOURS_UPDATE_SECRET|VERCEL_TOKEN|GH_TOKEN/);
   assert.match(generate, /uses: anthropics\/claude-code-action@v1\n        with:\n(?:          [^\n]*\n)*?          claude_args: >-/, 'claude_args is an input of the action, not a stray step key');
   // Cost controls (docs §7): a mid-tier model, a tight turn cap, the fixture written by the
@@ -65,7 +68,7 @@ test('generate is gated on AUTOFIX_ENABLED, holds only the model key, and cannot
 test('propose is the only job with write access and never runs the model', () => {
   const propose = job('propose');
   assert.match(propose, /permissions:\n      contents: write\n      pull-requests: write\n      actions: write/);
-  assert.doesNotMatch(propose, /ANTHROPIC|claude-code-action/);
+  assert.doesNotMatch(propose, /ANTHROPIC|CLAUDE_CODE_OAUTH_TOKEN|claude-code-action/);
   assert.match(propose, /node scripts\/autofix-propose\.mjs check --patch/);
   // The branch is pushed before the tests run so the same page is never retried (§3.3),
   // and the PR only opens when the whole suite passed.
@@ -81,7 +84,7 @@ test('propose is the only job with write access and never runs the model', () =>
   assert.equal(merges.length, 2, 'one gated merge of the fix, one merge of an automatic revert');
   assert.match(propose, /gh pr merge "\$PR_URL" --squash --match-head-commit "\$head"/);
   assert.match(propose, /Fail the job when nothing was proposed/);
-  assert.match(propose, /Model cost: \$/, 'the outcome message carries the cost');
+  assert.match(propose, /Model use: .*covered by your Claude plan/, 'the outcome message reports model use');
   // A PR-creation failure is reported as such, not blamed on the tests
   assert.match(propose, /pull request could not be opened: \$\{PR_ERROR/);
   assert.match(propose, /Allow GitHub Actions to create and approve/);

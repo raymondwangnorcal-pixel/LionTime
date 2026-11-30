@@ -23,7 +23,8 @@ name: Autofix parser
 # Secrets used, by job:
 #   triage   — none (read-only GITHUB_TOKEN)
 #   notify   — LIONTIME_TELEGRAM_BOT_TOKEN, LIONTIME_TELEGRAM_CHAT_ID
-#   generate — ANTHROPIC_API_KEY only; contents: read; the model never sees a write token
+#   generate — CLAUDE_CODE_OAUTH_TOKEN only (the owner's Claude plan, not per-call API
+#              billing); contents: read; the model never sees a write token
 #   propose  — GITHUB_TOKEN with contents/pull-requests/actions write; Telegram secrets; no model
 
 on:
@@ -151,8 +152,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # R1: the model runs with a read-only token and no publish, Telegram, or PAT secret.
+    # id-token: write is required by the Claude Code action's token exchange when it runs on a
+    # subscription token; it mints an OIDC identity for this run, not a repository write.
     permissions:
       contents: read
+      id-token: write
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -225,7 +229,9 @@ jobs:
       - name: Let the model change the parser (no commit, no push, no network)
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # The owner's Claude subscription (DEC-0104): fixes count against the plan's usage
+          # limits instead of being billed per call to an API key. Token from `claude setup-token`.
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           prompt: ${{ steps.prompt.outputs.text }}
           # Tool rules use Claude Code's prefix syntax: `Bash(node:*)` allows any command
@@ -560,7 +566,8 @@ jobs:
         run: |
           cost=""
           if [ -f "$RUNNER_TEMP/patch/cost.json" ]; then
-            cost=$(node -p 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); c.costUsd == null ? "" : ` Model cost: $${c.costUsd.toFixed(2)} (${c.turns} turns${c.denials ? ", " + c.denials + " denied tool calls" : ""}).`' "$RUNNER_TEMP/patch/cost.json" 2>/dev/null || true)
+            # On the Claude plan nothing is billed per call; the figure is the API-equivalent size of the attempt.
+            cost=$(node -p 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); c.costUsd == null ? "" : ` Model use: ${c.turns} turns, ~$${c.costUsd.toFixed(2)} API-equivalent, covered by your Claude plan${c.denials ? "; " + c.denials + " denied tool calls" : ""}.`' "$RUNNER_TEMP/patch/cost.json" 2>/dev/null || true)
           fi
           reasons=$(node -p '(() => { try { return (JSON.parse(process.argv[1]).reasons || []).join("; "); } catch { return ""; } })()' "$VERIFY_RESULT" 2>/dev/null || true)
           held=""
