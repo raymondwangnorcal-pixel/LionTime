@@ -265,6 +265,21 @@ test('Health holiday alerts close, trim and restrict the dated days, keeping 24/
   assert.deepEqual(ofType('medical', '2026-11-30', 'office-hours')[0].intervals, ofType('medical', '2026-11-23', 'office-hours')[0].intervals);
 });
 
+test('Health alert that names a service as unavailable trims that day, leaving other weeks regular', () => {
+  const evidence = parseHealthSource(fixture('student-services-health-2026-12-01.html'));
+  const insurance = (date, type) => evidence.filter(item => item.targetId === 'student-insurance'
+    && item.type === type && item.exactDate === date);
+  // Friday, December 4: unavailable 1:30 - 5:00 p.m. trims the appointment-only close time.
+  assert.deepEqual(insurance('2026-12-04', 'appointment-only')[0].intervals, [['09:00', '13:30']]);
+  // The walk-in window (10:00-12:00) doesn't overlap the unavailable window, so it is untouched.
+  assert.deepEqual(insurance('2026-12-04', 'walk-in')[0].intervals, [['10:00', '12:00']]);
+  // The following Friday has no dated exception and keeps the regular weekly hours.
+  assert.equal(insurance('2026-12-11', 'appointment-only').length, 0);
+  const regularFriday = evidence.find(item => item.targetId === 'student-insurance'
+    && item.type === 'appointment-only' && !item.exactDate && item.weekdays.includes(5));
+  assert.deepEqual(regularFriday.intervals, [['09:00', '17:00']]);
+});
+
 test('an undated Health alert is ignored; a dated one that cannot be read fails the source', () => {
   const page = fixture('student-services-health-2026-11-22.html');
   // The October page carried "SVR at CUIMC is temporarily closed" with no date.
