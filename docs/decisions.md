@@ -2012,3 +2012,17 @@
 - Supersedes: none
 - Evidence: Library workflow failures from 2026-12-05 with "[VALIDATION] science_engineering: temporarily closed schedule must contain only closed days"; the hours audit's "library stale 7.4d" alert; a live run of the patched scraper on 2026-12-08 that passes validation and matches the official calendars for all seven libraries for Dec 6–19.
 - Privacy waivers: none
+
+## DEC-0106 — Add Google Analytics 4 alongside Vercel Web Analytics
+
+- Date: 2026-12-08
+- Owner: user
+- Status at record: active
+- Decision: LionHour loads the Google Analytics 4 tag (property "LionHour", web stream `lionhour.com`, measurement ID `G-WEZ0QQLSKX`) in the `<head>` of `index.html`, `privacy.html`, and every generated `hours/` page, in addition to Vercel Web Analytics. The tag is left off the noindex crisis and clinical service pages (SVR, CAPS, Medical Services, Alice! Health). The privacy policy discloses Google Analytics, its cookies, and Google's opt-out add-on.
+- Rationale: The owner wants audience and engagement reporting that Vercel's aggregate page-view counts do not provide. Google Analytics sets cookies and sends data to Google, so the policy's earlier description of measurement as anonymized aggregate views was no longer complete; a visit to a crisis or clinical page is not something to report to a third party.
+- Scope: `index.html`, `privacy.html`, `scripts/generate-seo.mjs` (`GA_TAG`), generated `hours/*.html`, `tests/google-analytics.test.mjs`.
+- Implementation: pending
+- Recorded against HEAD: `554ed4b42e1b4f95e6976275f218104637eae675`
+- Supersedes: DEC-0046 in part — Vercel Web Analytics stays, but is no longer the only site-visit measurement and measurement is no longer cookie-free.
+- Evidence: The user's 2026-12-08 request to add GA4 and build it into the Google account open in their browser.
+- Privacy waivers: none

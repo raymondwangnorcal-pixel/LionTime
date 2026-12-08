@@ -190,11 +190,24 @@ border-radius:999px;padding:.28rem .8rem;font-size:.85rem;text-decoration:none}
 @media(max-width:520px){th{width:5.5rem;font-size:.88rem}td{font-size:.88rem}}
 `.trim();
 
+/* Google Analytics 4. Left off the noindex pages (crisis / clinical services):
+   a visit to one of those is not something to report to a third party. */
+const GA_MEASUREMENT_ID = 'G-WEZ0QQLSKX';
+const GA_TAG = `<!-- Google tag (gtag.js) — Google Analytics 4 -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', '${GA_MEASUREMENT_ID}');
+</script>
+`;
+
 const chrome = (title, description, canonical, body, extraHead = '', noindex = false) => `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+${noindex ? '' : GA_TAG}<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 <link rel="canonical" href="${canonical}">
