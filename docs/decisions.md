@@ -1998,3 +1998,17 @@
 - Supersedes: DEC-0071 in part — "human diff review on GitHub before merge" is replaced by the gates above for autofix PRs that pass them; a PR that fails any gate still waits for review. The rest of DEC-0071 (generated code runs on the Mac runner without separate-user isolation) stands, and a separate unprivileged runner user is now the recommended next hardening.
 - Evidence: Detector run against the 2026-11-22 Columbia Health and Bookstore pages flags 5 dates each against the pre-DEC-0103 output and none against the fixed output (`tests/schedule-notices.test.mjs`); the Butler "Beginning 11AM" cell is flagged until 11:00 is published. Not detectable by this check: the Grace Dodge private-event close (the Dining feed dates periods as epoch fields, not text) and Café East following Lerner (a resolver link, outside parser files).
 - Privacy waivers: none
+
+## DEC-0105 — A dated closure phrase does not close the whole library; a 9 PM library opening is a 9 AM slip
+
+- Date: 2026-12-08
+- Owner: user
+- Status at record: active
+- Decision: (1) `scrape.py` treats a closure phrase ("closed for renovation", "temporarily closed", ...) as closing the whole library only when the parsed calendar has no open day; when open days remain, the dated cells (already "Closed" on the affected days) are published as they are. (2) The meridiem correction is widened from the exact 9:00PM–5:00PM inversion to any displayed-library interval that opens at 9 PM and closes after 9 AM the same day (the 9 PM–5 PM inversion and a 9 PM–11 PM sliver); it is corrected to a 9 AM opening. A 9 PM opening that runs past midnight is left as published.
+- Rationale: NoCo's December 2026 calendar marks only Dec 22–23 "CLOSED FOR RENOVATION". The page-wide phrase match flagged NoCo as temporarily closed while it still listed open days, the publish validator rejected the snapshot, and no library hours published from about Dec 5 to Dec 8. The site fell back to the embedded fall schedule, so Lehman showed 9 AM–11 PM instead of its 9 AM–3 AM finals hours and Milstein (fail-closed per DEC-0033) showed no hours. Columbia's calendar also lists Avery on 2026-12-17 as 9:00PM–11:00PM, the same 9 AM-as-9 PM slip as the 2026-08-20 and 2026-11-02 cases.
+- Scope: `scrape.py` (`scrape_library`, `_normalize_known_source_anomalies`), `tests/test_scrape.py`.
+- Implementation: pending
+- Recorded against HEAD: `e690e5a12b045f59dd2505cfd7824f1316bad060`
+- Supersedes: none
+- Evidence: Library workflow failures from 2026-12-05 with "[VALIDATION] science_engineering: temporarily closed schedule must contain only closed days"; the hours audit's "library stale 7.4d" alert; a live run of the patched scraper on 2026-12-08 that passes validation and matches the official calendars for all seven libraries for Dec 6–19.
+- Privacy waivers: none

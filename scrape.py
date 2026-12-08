@@ -56,12 +56,26 @@ UNRESTRICTED_OVERNIGHT_LIBRARY_IDS = {"butler_24", "business"}
 # or before the opening time is a source error (DEC-0008's 9 PM–5 PM case).
 LATE_NIGHT_CLOSE_LIMIT = "06:00"
 EMBEDDED_FALLBACK_REASON = "unapproved-overnight-hours"
-# Columbia's hours calendar sometimes publishes a 9 AM–5 PM early-closure day as
-# "9:00PM-5:00PM" (Lehman on 2026-08-20, Avery on 2026-11-02). No library opens
-# at 9 PM and closes at 5 PM, so this exact inversion is corrected for every
-# displayed library; any other inverted interval is still rejected.
+# Columbia's hours calendar sometimes publishes a 9 AM opening as 9 PM: a 9 AM–5 PM
+# early-closure day as "9:00PM-5:00PM" (Lehman on 2026-08-20, Avery on 2026-11-02)
+# and a regular 9 AM–11 PM day as "9:00PM-11:00PM" (Avery on 2026-12-17). No
+# displayed library opens at 9 PM, so a 9 PM opening whose close falls between
+# 9 AM and 9 PM (the inverted case) or later that evening (a two-hour sliver) is
+# corrected to 9 AM for every displayed library. Any other inverted interval is
+# still rejected.
 MERIDIEM_ANOMALY = {"open": "21:00", "close": "17:00"}
 MERIDIEM_CORRECTED_HOURS = {"open": "09:00", "close": "17:00"}
+MERIDIEM_SLIP_OPEN = "21:00"
+MERIDIEM_SLIP_CORRECTED_OPEN = "09:00"
+
+
+def _correct_meridiem_slip(interval: Optional[dict[str, str]]) -> Optional[dict[str, str]]:
+    if interval is None or interval.get("open") != MERIDIEM_SLIP_OPEN:
+        return interval
+    close = interval.get("close", "")
+    if MERIDIEM_SLIP_CORRECTED_OPEN < close <= "24:00" and close != MERIDIEM_SLIP_OPEN:
+        return {"open": MERIDIEM_SLIP_CORRECTED_OPEN, "close": close}
+    return interval
 LEHMAN_MERIDIEM_ANOMALY = MERIDIEM_ANOMALY
 LEHMAN_CORRECTED_HOURS = MERIDIEM_CORRECTED_HOURS
 
@@ -423,15 +437,11 @@ def _normalize_known_source_anomalies(
     library_id: str,
     date_hours: dict[str, Optional[dict[str, str]]],
 ) -> dict[str, Optional[dict[str, str]]]:
-    """Apply only explicitly approved corrections (the 9 PM–5 PM meridiem inversion)."""
+    """Apply only explicitly approved corrections (a 9 AM opening published as 9 PM)."""
     if library_id not in DISPLAYED_LIBRARY_IDS:
         return date_hours
     return {
-        date_value: (
-            MERIDIEM_CORRECTED_HOURS.copy()
-            if interval == MERIDIEM_ANOMALY
-            else interval
-        )
+        date_value: _correct_meridiem_slip(interval)
         for date_value, interval in date_hours.items()
     }
 
@@ -540,6 +550,13 @@ def scrape_library(
             date_value: None if date_value in holiday_closures else interval
             for date_value, interval in date_hours.items()
         }
+    if temporarily_closed and any(interval is not None for interval in date_hours.values()):
+        # A closure phrase on a page whose calendar still lists open days is a
+        # dated closure, not a temporary closure of the whole library: NoCo's
+        # December 2026 calendar marks only Dec 22-23 "CLOSED FOR RENOVATION",
+        # and treating the phrase as page-wide rejected every library snapshot
+        # from Dec 5. The dated cells already read "Closed" for those days.
+        temporarily_closed = False
     start = _sunday_on_or_before(reference_date.date())
     schedules = (
         [_week_block({}, start, "Temporarily Closed")]

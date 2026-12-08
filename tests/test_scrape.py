@@ -247,6 +247,109 @@ class ScraperContractTests(unittest.TestCase):
             self.assertEqual(current_hours["1"], {"open": "09:00", "close": "17:00"}, library_id)
             self.assertIsNone(current_hours["2"], library_id)
 
+    def test_corrects_nine_pm_opening_that_closes_later_the_same_evening(self):
+        # Columbia published Avery's 2026-12-17 regular day as 9:00PM-11:00PM.
+        html = """
+        <table><tr>
+          <td>
+            <div class="fulldate">2026-12-16</div>
+            <div class="day-hours">9:00AM-11:00PM</div>
+          </td>
+          <td>
+            <div class="fulldate">2026-12-17</div>
+            <div class="day-hours">9:00PM-11:00PM</div>
+          </td>
+          <td>
+            <div class="fulldate">2026-12-18</div>
+            <div class="day-hours">9:00PM-3:00AM</div>
+          </td>
+        </tr></table>
+        """
+        definition = next(item for item in DISPLAYED_LIBRARIES if item["id"] == "avery")
+        entry = scrape_library(
+            definition,
+            datetime.fromisoformat("2026-12-16T12:00:00-05:00"),
+            fetcher=lambda slug, date=None: BeautifulSoup(html, "html.parser"),
+        )
+        current_hours = entry["schedules"][0]["hours"]
+        self.assertNotIn("scrapeFailed", entry)
+        self.assertEqual(current_hours["3"], {"open": "09:00", "close": "23:00"})
+        self.assertEqual(current_hours["4"], {"open": "09:00", "close": "23:00"})
+        # A 9 PM opening that runs past midnight is not this slip and is left as published.
+        self.assertEqual(current_hours["5"], {"open": "21:00", "close": "03:00"})
+
+    def test_dated_renovation_closure_does_not_close_the_whole_library(self):
+        # NoCo's December 2026 calendar marks only Dec 22-23 "CLOSED FOR RENOVATION".
+        html = """
+        <table><tr>
+          <td>
+            <div class="fulldate">2026-12-20</div>
+            <div class="day-hours">Open 24 hours on 12/20/2026</div>
+            <div class="day-note">LIBRARY OPEN 24 HOURS FOR FINALS</div>
+          </td>
+          <td>
+            <div class="fulldate">2026-12-21</div>
+            <div class="day-hours">9:00AM-3:00AM</div>
+          </td>
+          <td>
+            <div class="fulldate">2026-12-22</div>
+            <div class="day-hours">Closed</div>
+            <div class="day-note">CLOSED FOR RENOVATION</div>
+          </td>
+          <td>
+            <div class="fulldate">2026-12-23</div>
+            <div class="day-hours">Closed</div>
+            <div class="day-note">CLOSED FOR RENOVATION</div>
+          </td>
+        </tr></table>
+        """
+        definition = next(item for item in DISPLAYED_LIBRARIES if item["id"] == "science_engineering")
+        entry = scrape_library(
+            definition,
+            datetime.fromisoformat("2026-12-20T12:00:00-05:00"),
+            fetcher=lambda slug, date=None: BeautifulSoup(html, "html.parser"),
+        )
+        self.assertNotIn("scrapeFailed", entry)
+        self.assertIs(entry["temporarilyClosed"], False)
+        current_hours = entry["schedules"][0]["hours"]
+        self.assertEqual(current_hours["0"], {"open": "00:00", "close": "00:00"})
+        self.assertEqual(current_hours["1"], {"open": "09:00", "close": "03:00"})
+        self.assertIsNone(current_hours["2"])
+        self.assertIsNone(current_hours["3"])
+
+        payload = make_complete_payload()
+        payload["libraries"] = [
+            entry if library["id"] == "science_engineering" else library
+            for library in payload["libraries"]
+        ]
+        self.assertNotIn(
+            "science_engineering: temporarily closed schedule must contain only closed days",
+            validate_publishable_payload(payload, DISPLAYED_LIBRARY_IDS),
+        )
+
+    def test_closure_phrase_with_no_open_days_still_marks_library_temporarily_closed(self):
+        html = """
+        <p>The library is closed for renovation.</p>
+        <table><tr>
+          <td>
+            <div class="fulldate">2026-12-20</div>
+            <div class="day-hours">Closed</div>
+          </td>
+          <td>
+            <div class="fulldate">2026-12-21</div>
+            <div class="day-hours">Closed</div>
+          </td>
+        </tr></table>
+        """
+        definition = next(item for item in DISPLAYED_LIBRARIES if item["id"] == "math")
+        entry = scrape_library(
+            definition,
+            datetime.fromisoformat("2026-12-20T12:00:00-05:00"),
+            fetcher=lambda slug, date=None: BeautifulSoup(html, "html.parser"),
+        )
+        self.assertIs(entry["temporarilyClosed"], True)
+        self.assertFalse(any(entry["schedules"][0]["hours"].values()))
+
     def test_marks_other_suspicious_lehman_hours_for_embedded_fallback(self):
         html = """
         <table><tr><td>
