@@ -133,7 +133,7 @@ test('loads dining live data after static cards and identifies Barnard and Joe f
   assert.match(indexHtml, /id:'diana-center-cafe'.*cat:'dining'/s);
   assert.match(indexHtml, /id:'barnard-bubble-tea-sushi'.*cat:'dining'/s);
   assert.match(indexHtml, /id:'lizs-place'.*cat:'cafe'/s);
-  assert.equal([...venueData.matchAll(/cat:'(?:dining|cafe)'/g)].length, 23);
+  assert.equal([...venueData.matchAll(/cat:'(?:dining|cafe)'/g)].length, 24);
   assert.doesNotMatch(venueData, /smith-dining|LeFrak Byte Kiosk|Barnard Kosher/);
   assert.match(indexHtml, /const fallbackCount = status\.staticFallbackIds/);
   assert.match(indexHtml, /3 cafés using embedded schedules/);
