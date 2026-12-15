@@ -280,6 +280,31 @@ test('Health alert that names a service as unavailable trims that day, leaving o
   assert.deepEqual(regularFriday.intervals, [['09:00', '17:00']]);
 });
 
+test('Health alert naming a service location closes only that location, not the whole service', () => {
+  const evidence = parseHealthSource(fixture('student-services-health-2026-12-15.html'));
+  const svrOn = date => evidence.filter(item => item.targetId === 'svr' && item.exactDate === date);
+  // "SVR CUIMC location is closed" on Monday, December 14 and Friday, December 18: the
+  // CUIMC office-hours record (the only svr record with that reason) closes...
+  for (const date of ['2026-12-14', '2026-12-18']) {
+    const closed = svrOn(date).filter(item => item.status === 'Closed');
+    assert.equal(closed.length, 1, date);
+    assert.equal(closed[0].type, 'office-hours');
+    assert.deepEqual(closed[0].intervals, []);
+    // ...while Morningside and Barnard keep their regular hours for the same dates.
+    assert.deepEqual(svrOn(date).find(item => item.reason === 'Morningside' && item.type === 'office-hours').intervals,
+      [['09:00', '17:00']]);
+    assert.deepEqual(svrOn(date).find(item => item.reason === 'Barnard' && item.type === 'office-hours').intervals,
+      [['09:00', '17:00']]);
+    // The 24/7 after-hours line is unaffected.
+    assert.deepEqual(svrOn(date).find(item => item.type === 'phone-support').intervals, [['00:00', '24:00']]);
+  }
+  // Outside the alert dates, CUIMC keeps its regular weekly hours.
+  const regularCuimc = evidence.find(item => item.targetId === 'svr' && item.type === 'office-hours'
+    && item.reason === 'CUIMC' && !item.exactDate);
+  assert.deepEqual(regularCuimc.intervals, [['09:00', '17:00']]);
+  assert.deepEqual(regularCuimc.weekdays, [1, 2, 4, 5]);
+});
+
 test('an undated Health alert is ignored; a dated one that cannot be read fails the source', () => {
   const page = fixture('student-services-health-2026-11-22.html');
   // The October page carried "SVR at CUIMC is temporarily closed" with no date.
