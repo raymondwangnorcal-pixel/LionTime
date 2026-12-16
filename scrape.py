@@ -330,13 +330,21 @@ def extract_barnard_holiday_closures(
         raise ScheduleParseError("Barnard holiday closure heading is missing")
 
     schedule_heading = holiday_heading.find_previous(["h2", "h3"])
-    years = {
+    explicit_years = {
         int(value)
         for value in re.findall(r"\b20\d{2}\b", schedule_heading.get_text(" ", strip=True) if schedule_heading else "")
     }
     reference_year = reference_date.astimezone(EASTERN).year
-    if not years or not any(abs(year - reference_year) <= 1 for year in years):
-        raise ScheduleParseError("Barnard holiday closures are not bounded to the current schedule year")
+    if explicit_years:
+        if not any(abs(year - reference_year) <= 1 for year in explicit_years):
+            raise ScheduleParseError("Barnard holiday closures are not bounded to the current schedule year")
+        years = explicit_years
+    else:
+        # Barnard's "Reading and Finals Period (December 15 - December 23)" style
+        # headings carry a date range but no year; fall back to the scrape's own
+        # reference date (never page prose) so the weekday check below is still
+        # the thing standing between this and a stale year.
+        years = {reference_year - 1, reference_year, reference_year + 1}
 
     table = holiday_heading.find_next("table")
     if table is None:
