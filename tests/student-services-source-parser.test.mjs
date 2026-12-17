@@ -234,6 +234,43 @@ test('keeps the hand-asserted Labor Day closure when the page has no Holiday Clo
   assert.deepEqual(closures.map(item => item.exactDate), ['2026-09-07']);
 });
 
+test('parses Winter Break and Regular Spring periods once the Mail page rotates past Fall', () => {
+  // Captured 2026-12-17: the page has dropped every Fall-named period ("Summer Hours",
+  // "Check-In Week", "Fall Rush", "Regular Fall Hours") in favor of "Winter Break Hours"
+  // and "Regular Spring Hours", which the raw-text parser must read structurally rather
+  // than by matching the old season names.
+  const evidence = parseMailSource(fixture('student-services-mail-2026-12-17.html'), { now: new Date('2026-12-17T12:00:00Z') });
+  assert.ok(evidence.every(item => item.targetId === 'mail-center'));
+
+  const winterWeekday = evidence.find(item => item.reason === 'Winter Break Hours' && item.weekdays.includes(1));
+  assert.deepEqual(winterWeekday.weekdays, [1, 2, 3, 4, 5]);
+  assert.deepEqual(winterWeekday.intervals, [['10:00', '18:00']]);
+  assert.equal(winterWeekday.effectiveStart, '2026-12-21');
+  assert.equal(winterWeekday.effectiveEnd, '2027-01-18');
+
+  const winterWeekend = evidence.find(item => item.reason === 'Winter Break Hours' && item.weekdays.includes(0));
+  assert.deepEqual(winterWeekend.weekdays, [0, 6]);
+  assert.equal(winterWeekend.status, 'Closed');
+  assert.deepEqual(winterWeekend.intervals, []);
+
+  const springMonday = evidence.find(item => item.reason === 'Regular Spring Hours' && item.weekdays.includes(1));
+  assert.deepEqual(springMonday.weekdays, [1, 4]);
+  assert.deepEqual(springMonday.intervals, [['11:00', '19:00']]);
+  assert.equal(springMonday.effectiveStart, '2027-01-19');
+
+  const springTuesday = evidence.find(item => item.reason === 'Regular Spring Hours' && item.weekdays.includes(2));
+  assert.deepEqual(springTuesday.intervals, [['09:00', '19:00']]);
+
+  const springFriday = evidence.find(item => item.reason === 'Regular Spring Hours' && item.weekdays.includes(5));
+  assert.deepEqual(springFriday.intervals, [['11:00', '18:00']]);
+
+  const springWeekend = evidence.find(item => item.reason === 'Regular Spring Hours' && item.weekdays.includes(0));
+  assert.equal(springWeekend.status, 'Closed');
+
+  assert.equal(evidence.find(item => item.exactDate === '2026-12-24').status, 'Closed');
+  assert.equal(evidence.find(item => item.exactDate === '2026-12-25').status, 'Closed');
+});
+
 test('Health holiday alerts close, trim and restrict the dated days, keeping 24/7 phone lines', () => {
   // The 2026-11-22 alert list, placed in the Fall 2026 page shape. The page wrote
   // "Wednesday, November 26" for a Thursday; the dates are what count.
