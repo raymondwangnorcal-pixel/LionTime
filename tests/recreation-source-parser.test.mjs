@@ -432,6 +432,31 @@ test('retains an explicit Barnard ID requirement as a separate access restrictio
   assert.deepEqual(item.weeklyIntervals['1'], [['09:00', '19:00']]);
 });
 
+test('parses Barnard Winter Break Hours overrides as dated evidence, not a weekly schedule', async () => {
+  const html = await readFixture('recreation-barnard-hours-2026-12-17.html');
+  const generated = new Date('2026-12-17T12:00:00-05:00');
+  const evidence = parseBarnardHours(html, { generated });
+
+  const holidayWeek = find(evidence, 'barnard-fitness', item => item.effectiveStart === '2026-12-22');
+  assert.equal(holidayWeek.effectiveEnd, '2026-12-22');
+  assert.deepEqual(holidayWeek.dateIntervals, [['10:00', '16:00']]);
+  assert.equal(holidayWeek.weeklyIntervals, null);
+
+  const closed = find(evidence, 'barnard-fitness', item => item.effectiveStart === '2026-12-25');
+  assert.equal(closed.status, 'Closed');
+  assert.deepEqual(closed.dateIntervals, []);
+
+  const shortDay = find(evidence, 'barnard-fitness', item => item.effectiveStart === '2027-01-09');
+  assert.deepEqual(shortDay.dateIntervals, [['10:00', '14:30']]);
+
+  const singleDayClosure = find(evidence, 'barnard-fitness', item => item.effectiveStart === '2027-01-18');
+  assert.equal(singleDayClosure.status, 'Closed');
+
+  const unresolved = find(evidence, 'barnard-fitness', item => item.effectiveStart === '2027-01-19');
+  assert.equal(unresolved.unavailableStatus, 'Hours need verification');
+  assert.equal(unresolved.dateIntervals, null);
+});
+
 test('uses exact Barnard bounds only when they cover the rolling scrape date', async () => {
   const html = await readFixture('recreation-barnard-hours.html');
   const generated = new Date('2026-09-08T08:00:00-04:00');
