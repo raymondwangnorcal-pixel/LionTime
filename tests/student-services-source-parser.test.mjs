@@ -25,6 +25,19 @@ test('parses Lerner baseline and only a directly linked official calendar', () =
   assert.equal(embedded.at(-1).exactDate, '2026-09-05');
 });
 
+test('parses a captured Lerner Google Calendar agenda page with no separate building-hours prose', () => {
+  const captured = fixture('student-services-lerner-2026-12-17.txt');
+  const evidence = parseLernerSource({ homeHtml: captured, calendarHtml: captured });
+  assert.ok(evidence.every(item => item.targetId === 'lerner' && item.type === 'open-access'));
+  const nov30 = evidence.find(item => item.exactDate === '2026-11-30' && !item.evidenceRef.includes('spill'));
+  assert.deepEqual(nov30.intervals, [['07:30', '24:00']]);
+  const dec23 = evidence.find(item => item.exactDate === '2026-12-23' && !item.evidenceRef.includes('spill'));
+  assert.deepEqual(dec23.intervals, [['07:30', '20:00']]);
+  const dec24 = evidence.find(item => item.exactDate === '2026-12-24');
+  assert.equal(dec24.status, 'Closed');
+  assert.deepEqual(dec24.intervals, []);
+});
+
 test('parses Mail seasonal ranges and exact Labor Day closure without Administrative Mail', () => {
   const evidence = parseMailSource(fixture('student-services-mail.html'));
   assert.ok(evidence.every(item => item.targetId === 'mail-center'));
