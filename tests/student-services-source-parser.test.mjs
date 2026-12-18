@@ -342,6 +342,25 @@ test('Health alert naming a service location closes only that location, not the 
   assert.deepEqual(regularCuimc.weekdays, [1, 2, 4, 5]);
 });
 
+test('Health alert with an inline date and no bold label still closes early', () => {
+  // "Columbia Health will close at 2:00 p.m. on December 23, 2026 and re-open on
+  // January 4, 2027." carries no <strong> date label, unlike the other alerts on this
+  // page - the date has to be read out of the sentence itself.
+  const evidence = parseHealthSource(fixture('student-services-health-2026-12-18.html'));
+  const on = (targetId, type, date) => evidence.filter(item => item.targetId === targetId
+    && item.type === type && item.exactDate === date);
+  assert.deepEqual(on('alice-health', 'office-hours', '2026-12-23')[0].intervals, [['09:00', '14:00']]);
+  assert.deepEqual(on('caps', 'office-hours', '2026-12-23')[0].intervals, [['08:00', '14:00']]);
+  // The 24/7 after-hours line is unaffected by the early close.
+  assert.deepEqual(on('caps', 'phone-support', '2026-12-23')[0].intervals, [['00:00', '24:00']]);
+  // Wednesday, December 30 - the same weekday one week later - has no dated exception
+  // and keeps the regular weekly hours.
+  assert.equal(on('alice-health', 'office-hours', '2026-12-30').length, 0);
+  const regularWednesday = evidence.find(item => item.targetId === 'alice-health'
+    && item.type === 'office-hours' && !item.exactDate && item.weekdays.includes(3));
+  assert.deepEqual(regularWednesday.intervals, [['09:00', '18:00']]);
+});
+
 test('an undated Health alert is ignored; a dated one that cannot be read fails the source', () => {
   const page = fixture('student-services-health-2026-11-22.html');
   // The October page carried "SVR at CUIMC is temporarily closed" with no date.
