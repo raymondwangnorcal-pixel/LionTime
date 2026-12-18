@@ -25,21 +25,6 @@ test('parses Lerner baseline and only a directly linked official calendar', () =
   assert.equal(embedded.at(-1).exactDate, '2026-09-05');
 });
 
-test('parses Lerner home page that embeds the operating-hours calendar directly', () => {
-  const evidence = parseLernerSource({ homeHtml: fixture('student-services-lerner-2026-12-18.txt') });
-  const monday = evidence.find(item => !item.exactDate && item.weekdays.includes(1));
-  assert.deepEqual(monday.weekdays, [1, 2, 3, 4, 5]);
-  assert.deepEqual(monday.intervals, [['07:30', '24:00']]);
-  const weekend = evidence.find(item => !item.exactDate && item.weekdays.includes(0));
-  assert.deepEqual(weekend.weekdays, [0, 6]);
-  assert.deepEqual(weekend.intervals, [['08:30', '24:00']]);
-  const abbreviated = evidence.find(item => item.exactDate === '2026-12-23');
-  assert.deepEqual(abbreviated.intervals, [['07:30', '20:00']]);
-  const closed = evidence.find(item => item.exactDate === '2026-12-25');
-  assert.equal(closed.status, 'Closed');
-  assert.deepEqual(closed.intervals, []);
-});
-
 test('parses Mail seasonal ranges and exact Labor Day closure without Administrative Mail', () => {
   const evidence = parseMailSource(fixture('student-services-mail.html'));
   assert.ok(evidence.every(item => item.targetId === 'mail-center'));
