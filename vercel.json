@@ -46,6 +46,9 @@
     },
     "api/dispatch.js": {
       "maxDuration": 10
+    },
+    "api/rides.js": {
+      "maxDuration": 10
     }
   }
 }

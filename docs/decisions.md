@@ -2026,3 +2026,17 @@
 - Supersedes: DEC-0046 in part — Vercel Web Analytics stays, but is no longer the only site-visit measurement and measurement is no longer cookie-free.
 - Evidence: The user's 2026-12-08 request to add GA4 and build it into the Google account open in their browser.
 - Privacy waivers: none
+
+## DEC-0107 — Add Rides as a separate, email-verified feature
+
+- Date: 2026-12-21
+- Owner: user
+- Status at record: active
+- Decision: LionHour gains Rides at `/rides`, where students post an airport trip in either direction and others ask to join. Browsing is open; posting or joining requires a one-time code sent to a Columbia or Barnard address (school subdomains included). A poster sees a rider's name, email and phone as soon as the rider asks; a rider gets the poster's contact details only once accepted. Phone numbers are required. Riders can withdraw and can add a note; posters cannot edit a trip. Reports alert the owner on Telegram and hide nothing automatically. Emails are sent from `rides@gaplesslabs.com` through Resend. Rides must add no new subscription or charge: it runs on the existing Vercel Pro plan and the free Resend and Upstash plans, with new codes pausing at 80 emails a day.
+- Rationale: Students already coordinate airport rides informally; a list on a site they open daily removes the searching. Verification is limited to Rides so the rest of the site stays login-free. Keeping Rides in its own page, function and storage prefix means a fault in it cannot affect hours, menus or votes.
+- Scope: `rides.html`, `assets/rides.js`, `api/rides.js`, `lib/rides-*.js`, `tests/rides-*.test.mjs`, `tests/helpers/rides-*.mjs`, `vercel.json`, `privacy.html`, `docs/rides-operations.md`. `index.html` is unchanged until the Rides tab is launched.
+- Implementation: pending
+- Recorded against HEAD: `cf0a22b993d95eb3014e6c434e1fe488e940d19e`
+- Supersedes: none
+- Evidence: The user's 2026-12-21 requests and answers in the planning conversation, and the plan "LionHour airport rides plan".
+- Privacy waivers: none

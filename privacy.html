@@ -119,7 +119,7 @@
     <a class="back-link" href="/">← Back to LionHour</a>
     <div class="header-content">
       <h1>Privacy Policy</h1>
-      <div class="effective">Effective August 29, 2026 · Updated December 8, 2026</div>
+      <div class="effective">Effective August 29, 2026 · Updated December 21, 2026</div>
     </div>
   </header>
 
@@ -145,8 +145,24 @@
     </div>
 
     <div class="section">
+      <h2>LionHour Rides</h2>
+      <p>Rides is an optional feature for arranging shared airport trips. It collects more than the rest of LionHour, and only from people who post a trip or ask to join one. Browsing trips collects nothing extra.</p>
+      <ul>
+        <li><strong>What you provide:</strong> Your first name, your Columbia or Barnard email address, your phone number, the details of your trip, and an optional short note.</li>
+        <li><strong>Who sees it:</strong> A posted trip shows your first name, the trip details and your note to anyone. When you ask to join a trip, the person who posted it sees your first name, email address, phone number and note right away. When a poster accepts you, you see the poster's email address and phone number. Nobody else sees contact details.</li>
+        <li><strong>Email:</strong> One-time codes and trip notices are sent to your email address through Resend.</li>
+        <li><strong>Storage and deletion:</strong> Rides data is stored in Upstash Redis. A trip, its requests, and the names, email addresses and phone numbers attached to them are deleted automatically at the end of the day after the trip, Eastern time. Cancelling a trip or withdrawing a request stops it being shown, and it is deleted on the same schedule.</li>
+        <li><strong>Limits and sign-in:</strong> To enforce posting limits, remember a confirmed email for 30 days, and slow down abuse, Rides keeps scrambled (hashed) forms of your email address and network address. These cannot be turned back into the original, are not shown to anyone, and expire on their own: network records within a day, the confirmed-email record after 30 days, and the email record used for limits about two months after your last trip.</li>
+        <li><strong>On your device:</strong> Your browser keeps your name, email address and phone number to refill the form, and the private links to your own trips and requests. Clearing this site's data in your browser removes them.</li>
+        <li><strong>Reports:</strong> Reporting a trip sends the trip's public details to LionHour's operator. It does not say who reported it.</li>
+        <li><strong>Analytics:</strong> The Rides page does not load Google Analytics. Vercel Web Analytics still counts views of the page.</li>
+      </ul>
+      <p>LionHour does not check who people are beyond their email address, takes no part in the ride itself, and handles no money.</p>
+    </div>
+
+    <div class="section">
       <h2>Sharing</h2>
-      <p>LionHour uses Vercel, Upstash, Google Analytics, and Google Forms/Google Sheets to provide these measurement and feedback features. LionHour does not sell personal information. You can opt out of Google Analytics with <a href="https://tools.google.com/dlpage/gaoptout">Google's opt-out browser add-on</a>.</p>
+      <p>LionHour uses Vercel, Upstash, Google Analytics, and Google Forms/Google Sheets to provide these measurement and feedback features, and Resend to send Rides emails. LionHour does not sell personal information. You can opt out of Google Analytics with <a href="https://tools.google.com/dlpage/gaoptout">Google's opt-out browser add-on</a>.</p>
     </div>
 
     <div class="section">

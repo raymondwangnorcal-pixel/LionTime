@@ -1,0 +1,680 @@
+/* rides.js — the Rides page at lionhour.com/rides.
+ *
+ * Everything on the page comes from /api/rides. Browsing needs nothing; posting
+ * or joining asks for a one-time code sent to a Columbia or Barnard email.
+ * Private links (manage a trip, see a request) are kept in this browser so the
+ * person can get back to them without digging out the email.
+ */
+(function ridesPage() {
+  'use strict';
+
+  const API = '/api/rides';
+  const app = document.getElementById('rides-app');
+  if (!app) return;
+
+  /* ── Small helpers ───────────────────────────────── */
+
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const BACK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 8H3M7.5 3.5L3 8l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  const STAR = ' <span class="req" aria-hidden="true">*</span>';
+
+  function time12(time) {
+    const [h, m] = time.split(':').map(Number);
+    return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+  function dayTitle(date) {
+    const [y, m, d] = date.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d)));
+  }
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  /* Storage can be unavailable (private mode, blocked). Everything still works without it. */
+  const saved = {
+    get(name, fallback) {
+      try { const raw = localStorage.getItem(`lionhour:rides:${name}`); return raw ? JSON.parse(raw) : fallback; } catch (_) { return fallback; }
+    },
+    set(name, value) {
+      try { localStorage.setItem(`lionhour:rides:${name}`, JSON.stringify(value)); } catch (_) { /* ok */ }
+    },
+  };
+
+  async function call(action, payload) {
+    try {
+      const response = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...payload }),
+      });
+      const body = await response.json().catch(() => ({ error: 'server_error' }));
+      return { ok: response.ok, body };
+    } catch (_) {
+      return { ok: false, body: { error: 'network' } };
+    }
+  }
+
+  const PROBLEMS = {
+    network: "We couldn't reach LionHour. Check your connection and try again.",
+    server_error: 'Something went wrong on our side. Try again in a minute.',
+    disabled: "Rides isn't open yet.",
+    code_rate: 'Too many codes have been requested. Try again in an hour.',
+    email_budget: "We've sent all the emails we can today. Try again this evening after 7 PM Eastern.",
+    email_failed: "We couldn't send the email. Check the address and try again.",
+    code_expired: 'That code has expired. Go back and ask for a new one.',
+    too_many_tries: 'Too many wrong tries. Go back and ask for a new code.',
+    trip_limit: 'You already have 2 upcoming trips posted. Cancel one to post another.',
+    request_limit: 'You already have 5 open requests. Withdraw one to ask again.',
+    already_requested: "You've already asked to join this trip.",
+    own_trip: 'This is your own trip.',
+    trip_full: 'This trip just filled up.',
+    trip_gone: 'This trip is no longer listed.',
+    trip_closed: 'This trip has already left or been cancelled.',
+    not_pending: 'That request has already been answered or withdrawn.',
+    not_found: "This link doesn't work any more. The trip may have passed.",
+    report_rate: "You've sent several reports. Try again later.",
+  };
+  const problem = body => PROBLEMS[body && body.error] || PROBLEMS.server_error;
+
+  /* ── State ───────────────────────────────────────── */
+
+  const me = saved.get('me', {});
+  const state = {
+    view: 'loading',
+    data: null,
+    direction: 'to_airport',
+    airport: 'All',
+    notice: null,
+    busy: false,
+    error: null,
+    invalid: [],
+    joinId: null,
+    ask: { name: me.name || '', email: me.email || '', phone: me.phone || '', note: '' },
+    form: { direction: 'to_airport', airport: 'JFK', date: '', time: '', meet: '', spots: 2, bags: '', flex: '', note: '', name: me.name || '', email: me.email || '', phone: me.phone || '' },
+    pending: null,
+    code: '',
+    resent: false,
+    manage: null,
+    request: null,
+    hide: null,
+    confirming: null,
+    reported: {},
+  };
+
+  const session = () => saved.get('session', null);
+  const sessionFor = email => { const s = session(); return s && s.email === String(email).trim().toLowerCase() ? s.token : undefined; };
+  function keepSession(email, token) { if (token) saved.set('session', { email: String(email).trim().toLowerCase(), token }); }
+  function rememberMe(contact) { saved.set('me', { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.trim() }); }
+
+  /* Grants are the private links for this browser's own trips and requests. */
+  function grants(kind) {
+    const list = saved.get(kind, []).filter(g => g && g.depMs > Date.now() - 36 * 3600 * 1000);
+    return list;
+  }
+  function keepGrant(kind, grant) {
+    const key = g => g.tripId + (g.requestId || '');
+    saved.set(kind, [...grants(kind).filter(g => key(g) !== key(grant)), grant]);
+  }
+  const dropGrant = (kind, tripId) => saved.set(kind, grants(kind).filter(g => g.tripId !== tripId));
+  const myTrip = tripId => grants('trips').find(g => g.tripId === tripId);
+  const myRequest = tripId => grants('requests').find(g => g.tripId === tripId);
+
+  const airportName = id => (state.data && state.data.config.airports[id] ? state.data.config.airports[id].name : id);
+  const headline = trip => `${time12(trip.time)} ${trip.direction === 'from_airport' ? 'from' : 'to'} ${airportName(trip.airport)}`;
+  const spotsLabel = n => (n < 1 ? 'Full' : `${plural(n, 'spot')} left`);
+
+  /* ── Views ───────────────────────────────────────── */
+
+  function tripCard(trip) {
+    const fromAirport = trip.direction === 'from_airport';
+    return `<section class="chosen" aria-label="Trip details">
+      <div class="chosen-head">
+        <div><small>${fromAirport ? `${esc(airportName(trip.airport))} to` : 'Columbia to'}</small><strong>${fromAirport ? 'Columbia' : esc(trip.airport)}</strong></div>
+        <div class="when"><small>${esc(dayTitle(trip.date))}</small><strong>${esc(time12(trip.time))}</strong></div>
+      </div>
+      <dl class="facts">
+        <dt>Meet at</dt><dd class="strong">${esc(trip.meet)}${fromAirport ? `, ${esc(airportName(trip.airport))}` : ''}</dd>
+        <dt>Open</dt><dd>${esc(spotsLabel(trip.spotsLeft))}</dd>
+        <dt>Flexible by</dt><dd>${esc(trip.flex)}</dd>
+        <dt>Bags</dt><dd>${esc(trip.bags)}</dd>
+        <dt>Note</dt><dd>${esc(trip.note || 'None')}</dd>
+      </dl>
+    </section>`;
+  }
+
+  function pills(group, name, options, current, square) {
+    return `<div class="pills" role="group" aria-label="${esc(group)}">${options.map(o => `<button type="button" class="pill${square ? ' square' : ''}" data-pick="${esc(name)}" data-value="${esc(o.value)}" aria-pressed="${String(o.value) === String(current)}">${esc(o.label)}</button>`).join('')}</div>`;
+  }
+
+  function field(group, name, label, attrs, required) {
+    const bad = state.invalid.includes(name);
+    return `<label><span>${esc(label)}${required ? STAR : ''}</span><input data-group="${group}" data-field="${name}" value="${esc(state[group][name])}" ${required ? 'required' : ''} ${bad ? 'aria-invalid="true"' : ''} ${attrs}></label>`;
+  }
+
+  function contactFields(group) {
+    return field(group, 'name', 'First name', 'type="text" autocomplete="given-name" maxlength="30"', true)
+      + field(group, 'email', 'Columbia or Barnard email', 'type="email" autocomplete="email" inputmode="email" maxlength="254"', true)
+      + field(group, 'phone', 'Phone', 'type="tel" autocomplete="tel" maxlength="24"', true);
+  }
+
+  const errorLine = () => (state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : '');
+
+  function viewList() {
+    const data = state.data;
+    const mine = grants('trips');
+    const asked = grants('requests');
+    const trips = data.trips.filter(t => t.direction === state.direction && (state.airport === 'All' || t.airport === state.airport));
+    const days = [];
+    for (const trip of trips) {
+      let day = days.find(d => d.date === trip.date);
+      if (!day) days.push(day = { date: trip.date, trips: [] });
+      day.trips.push(trip);
+    }
+    const toAirport = state.direction === 'to_airport';
+
+    const yours = mine.length || asked.length ? `<section class="card mine" aria-label="Your trips and requests">
+        <h2>Yours</h2>
+        ${mine.map(g => `<div class="mine-item"><span>Your trip: ${esc(g.label)}</span><button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(g.tripId)}">See requests</button></div>`).join('')}
+        ${asked.map(g => `<div class="mine-item"><span>Your request: ${esc(g.label)}</span><button type="button" class="btn ghost" data-act="open-request" data-trip="${esc(g.tripId)}">See request</button></div>`).join('')}
+      </section>` : '';
+
+    const dayBlocks = days.map(day => `<section class="day">
+        <div class="day-head"><h2>${esc(dayTitle(day.date))}</h2><span>${plural(day.trips.length, 'trip')}</span></div>
+        ${day.trips.map(trip => {
+          const own = myTrip(trip.id);
+          const request = myRequest(trip.id);
+          const full = trip.spotsLeft < 1;
+          const badge = request ? '<span class="badge info">Requested</span>' : `<span class="badge${full ? ' quiet' : ''}">${esc(spotsLabel(trip.spotsLeft))}</span>`;
+          let action = '';
+          if (own) action = `<button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(trip.id)}">See requests</button>`;
+          else if (request) action = `<button type="button" class="btn ghost" data-act="open-request" data-trip="${esc(trip.id)}">See request</button>`;
+          else if (data.enabled && !full) action = `<button type="button" class="btn" data-act="join" data-trip="${esc(trip.id)}" aria-label="Ask to join ${esc(trip.name)}'s ${esc(headline(trip))} ride">Ask to join</button>`;
+          return `<article class="trip">
+            <div class="trip-top"><h3>${esc(headline(trip))}</h3>${badge}</div>
+            <div class="trip-bottom"><p>Meet at ${esc(trip.meet)}<br>${own ? 'Posted by you' : `Posted by ${esc(trip.name)}`}</p>${action}</div>
+          </article>`;
+        }).join('')}
+      </section>`).join('');
+
+    return `<div class="stack">
+      <div class="row">
+        <div style="flex:1 1 200px">
+          <h1 tabindex="-1">Share an Uber</h1>
+          <p class="sub">${toAirport ? 'Find someone leaving campus<br>at the same time you are.' : 'Find someone heading back<br>to campus when you land.'}</p>
+        </div>
+        ${data.enabled ? '<button type="button" class="btn" data-act="post">Post a trip</button>' : ''}
+      </div>
+      ${data.enabled ? '' : '<p class="notice info" role="status"><strong>Rides isn\'t open yet.</strong> Check back soon.</p>'}
+      ${state.notice ? `<p class="notice" role="status">${state.notice}</p>` : ''}
+      ${yours}
+      ${pills('Direction', 'direction', [{ value: 'to_airport', label: 'To the airport' }, { value: 'from_airport', label: 'From the airport' }], state.direction)}
+      <div class="stack filter" style="gap:7px">
+        <span class="group-label">Which airport?</span>
+        ${pills('Airport', 'airport', [{ value: 'All', label: 'All' }, ...Object.entries(data.config.airports).map(([id, a]) => ({ value: id, label: a.name }))], state.airport)}
+      </div>
+      ${dayBlocks || `<p class="empty">No trips ${toAirport ? 'to' : 'from'} ${state.airport === 'All' ? 'the airports' : esc(airportName(state.airport))} yet.${data.enabled ? ' Post yours and others can ask to join.' : ''}</p>`}
+      <p class="muted">Everyone who posts or joins has confirmed a Columbia or Barnard email. LionHour checks nothing else, so meet in a public place and don't send money before the ride. All times are Eastern.</p>
+    </div>`;
+  }
+
+  function viewJoin() {
+    const trip = state.data.trips.find(t => t.id === state.joinId);
+    if (!trip) return viewGone('This trip is no longer listed.');
+    return `<form class="stack" data-form="join" novalidate>
+      <a class="link" href="/rides" data-act="list">${BACK}Choose a different trip</a>
+      <h1 tabindex="-1">Ask to join ${esc(trip.name)}'s ride</h1>
+      ${tripCard(trip)}
+      <section class="card">
+        <h2>Your details</h2>
+        <p class="muted"><span class="req">*</span> Required</p>
+        ${contactFields('ask')}
+        ${field('ask', 'note', `Note to ${trip.name} (optional)`, `type="text" maxlength="${state.data.config.noteLength}" placeholder="Terminal, bags, anything they should know"`, false)}
+        <p class="muted">${esc(trip.name)} will see your name, email and phone when you ask. You'll get ${esc(trip.name)}'s contact details if you're accepted.</p>
+        ${errorLine()}
+        <button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>Ask to join ${esc(trip.name)}'s ride</button>
+      </section>
+      <button type="button" class="link quiet" data-act="report" data-trip="${esc(trip.id)}">${state.reported[trip.id] ? "Reported. Thanks, we'll take a look." : 'Report this post'}</button>
+    </form>`;
+  }
+
+  function viewPost() {
+    const config = state.data.config;
+    const form = state.form;
+    const fromAirport = form.direction === 'from_airport';
+    const meets = fromAirport ? config.airports[form.airport].terminals : config.campusSpots;
+    const select = (name, label, options) => `<label><span>${esc(label)}${STAR}</span><select data-group="form" data-field="${name}" required ${state.invalid.includes(name) ? 'aria-invalid="true"' : ''}>
+        <option value="">Choose…</option>${options.map(o => `<option value="${esc(o)}" ${form[name] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    return `<form class="stack" data-form="post" novalidate>
+      <a class="link" href="/rides" data-act="list">${BACK}Back to trips</a>
+      <h1 tabindex="-1">Post a trip</h1>
+      <p class="muted"><span class="req">*</span> Required</p>
+      <section class="card">
+        <div class="field"><span>Direction${STAR}</span>${pills('Direction', 'form.direction', [{ value: 'to_airport', label: 'To the airport' }, { value: 'from_airport', label: 'From the airport' }], form.direction, true)}</div>
+        <div class="field"><span>Airport${STAR}</span>${pills('Airport', 'form.airport', Object.entries(config.airports).map(([id, a]) => ({ value: id, label: a.name })), form.airport, true)}</div>
+        <div class="two">
+          ${field('form', 'date', 'Day', `type="date" min="${esc(state.data.today)}" max="${esc(state.data.lastDate)}"`, true)}
+          ${field('form', 'time', fromAirport ? 'Ready to leave at' : 'Leave campus at', 'type="time"', true)}
+        </div>
+        ${select('meet', fromAirport ? 'Terminal' : 'Meet at', meets)}
+        <div class="field"><span>Open spots${STAR}</span>${pills('Open spots', 'form.spots', Array.from({ length: config.maxSpots }, (_, i) => ({ value: i + 1, label: String(i + 1) })), form.spots, true)}</div>
+        <div class="two">${select('bags', 'Your bags', config.bags)}${select('flex', 'Flexible by', config.flex)}</div>
+        ${field('form', 'note', 'Note (optional)', `type="text" maxlength="${config.noteLength}" placeholder="${fromAirport ? 'Flight lands at, where you\'ll wait' : 'Terminal, anything riders should know'}"`, false)}
+        <p class="muted">All times are Eastern.</p>
+      </section>
+      <section class="card">
+        <h2>Your details</h2>
+        ${contactFields('form')}
+        <p class="muted">Your first name is public. Your email and phone go only to riders you accept. We'll email you a private link to manage the trip, and delete it all the day after you leave.</p>
+      </section>
+      ${errorLine()}
+      <button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>Post trip</button>
+    </form>`;
+  }
+
+  function viewVerify() {
+    const posting = state.pending.kind === 'post';
+    return `<form class="stack" data-form="verify" novalidate>
+      <button type="button" class="link" data-act="verify-back">${BACK}Change email</button>
+      <div>
+        <h1 tabindex="-1">Check your email</h1>
+        <p class="sub" style="overflow-wrap:anywhere">We sent a 6-digit code to ${esc(state.pending.email)}. It works for 10 minutes.</p>
+      </div>
+      <section class="card">
+        <label><span>Code${STAR}</span><input class="code" data-field="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required value="${esc(state.code)}"></label>
+        ${errorLine()}
+        <button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>${posting ? 'Confirm and post trip' : 'Confirm and ask to join'}</button>
+        <button type="button" class="link" style="align-self:center" data-act="resend" ${state.busy ? 'disabled' : ''}>${state.resent ? 'New code sent' : 'Send a new code'}</button>
+      </section>
+      <p class="muted">The email comes from LionHour Rides, so check spam if you don't see it. You only need a code to post or join a ride, and this browser won't ask again for 30 days.</p>
+    </form>`;
+  }
+
+  function viewManage() {
+    const { trip, requests } = state.manage.data;
+    const fromAirport = trip.direction === 'from_airport';
+    const live = trip.status === 'live' && trip.depMs > Date.now();
+    const closed = trip.status === 'cancelled' ? 'You cancelled this trip.'
+      : trip.status === 'hidden' ? 'LionHour hid this trip after a report. Use Feedback at the top of the page if you think that was a mistake.'
+        : !live ? 'This trip has left.' : '';
+    const rows = requests.map(r => {
+      const contact = r.email ? `<span class="contact"><a href="mailto:${esc(r.email)}">${esc(r.email)}</a><a href="tel:${esc(r.phone.replace(/[^0-9+]/g, ''))}">${esc(r.phone)}</a></span>` : '';
+      let tail = '';
+      if (r.status === 'pending' && live) {
+        tail = trip.spotsLeft > 0
+          ? `<div class="pair"><button type="button" class="btn" data-act="decide" data-decision="accept" data-request="${esc(r.id)}" ${state.busy ? 'disabled' : ''}>Accept</button><button type="button" class="btn plain" data-act="decide" data-decision="decline" data-request="${esc(r.id)}" ${state.busy ? 'disabled' : ''}>Decline</button></div>`
+          : `<div class="pair"><span class="muted" style="align-self:center">Your car is full</span><button type="button" class="btn plain" data-act="decide" data-decision="decline" data-request="${esc(r.id)}" ${state.busy ? 'disabled' : ''}>Decline</button></div>`;
+      } else if (r.status === 'accepted') {
+        const unsent = state.manage.unsent === r.id ? ` We couldn't email ${esc(r.name)}, so reach out to them yourself.` : ` ${esc(r.name)} now has your contact details too.`;
+        tail = `<div class="notice"><strong>Accepted.</strong>${unsent}</div>`;
+      } else {
+        tail = `<span class="muted">${{ declined: 'Declined', withdrawn: 'Withdrew their request', cancelled: 'Trip cancelled', pending: 'Not answered' }[r.status] || ''}</span>`;
+      }
+      return `<div class="request"><div><strong>${esc(r.name)}</strong>${r.note ? `<span class="muted" style="display:block">${esc(r.note)}</span>` : ''}${contact}</div>${tail}</div>`;
+    }).join('');
+
+    return `<div class="stack">
+      <a class="link" href="/rides" data-act="list">${BACK}Back to trips</a>
+      ${state.manage.justPosted ? `<p class="notice" role="status"><strong>Your trip is posted.</strong> ${state.manage.justPosted === 'unsent' ? "We couldn't email your private link today, but this browser will remember the trip." : 'We emailed you a private link to this page.'}</p>` : ''}
+      <div>
+        <h1 tabindex="-1">Your trip ${fromAirport ? 'from' : 'to'} ${esc(airportName(trip.airport))}</h1>
+        <p class="sub">${esc(dayTitle(trip.date))}, ${fromAirport ? 'ready' : 'leaves'} ${esc(time12(trip.time))} ${fromAirport ? 'at' : 'from'} ${esc(trip.meet)}</p>
+        ${closed ? '' : `<p style="margin-top:6px;font-weight:700;color:var(--columbia-blue)">${trip.spotsLeft < 1 ? 'Car is full' : esc(spotsLabel(trip.spotsLeft))}</p>`}
+      </div>
+      ${closed ? `<p class="notice quiet" role="status">${esc(closed)}</p>` : ''}
+      ${errorLine()}
+      <section class="day">
+        <div class="day-head"><h2>Requests</h2><span>${requests.length}</span></div>
+        ${rows || '<p class="empty">No requests yet. We\'ll email you when someone asks.</p>'}
+      </section>
+      ${trip.status !== 'live' || !live ? '' : state.confirming === 'cancel'
+        ? `<div class="card"><p><strong>Cancel this trip?</strong> Everyone who asked or was accepted gets an email.</p><div class="pair"><button type="button" class="btn" data-act="cancel-yes" ${state.busy ? 'disabled' : ''}>Yes, cancel it</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div></div>`
+        : '<button type="button" class="link danger" data-act="confirm" data-what="cancel">Cancel this trip</button>'}
+    </div>`;
+  }
+
+  function viewRequest() {
+    const { status, trip, poster } = state.request.data;
+    const box = {
+      pending: `<p class="notice info" role="status"><strong>Waiting for ${esc(trip.name)}.</strong> They can see your details. We'll email you when they answer.</p>`,
+      accepted: poster ? `<div class="notice" role="status"><strong>You're in.</strong> Reach ${esc(poster.name)} to sort out the details:<span class="contact" style="margin-top:6px;display:block"><a href="mailto:${esc(poster.email)}">${esc(poster.email)}</a><a href="tel:${esc(poster.phone.replace(/[^0-9+]/g, ''))}">${esc(poster.phone)}</a></span></div>` : '',
+      declined: `<p class="notice quiet" role="status">${esc(trip.name)} couldn't fit you in this trip.</p>`,
+      withdrawn: '<p class="notice quiet" role="status">You withdrew this request.</p>',
+      cancelled: `<p class="notice quiet" role="status">${esc(trip.name)} cancelled this trip.</p>`,
+    }[status] || '';
+    const open = status === 'pending' || status === 'accepted';
+    return `<div class="stack">
+      <a class="link" href="/rides" data-act="list">${BACK}Back to trips</a>
+      <h1 tabindex="-1">Your request to join ${esc(trip.name)}'s ride</h1>
+      ${tripCard(trip)}
+      ${box}
+      ${errorLine()}
+      ${!open ? '' : state.confirming === 'withdraw'
+        ? `<div class="card"><p><strong>Withdraw your request?</strong> ${status === 'accepted' ? `Your spot opens up and ${esc(trip.name)} gets an email.` : ''}</p><div class="pair"><button type="button" class="btn" data-act="withdraw-yes" ${state.busy ? 'disabled' : ''}>Yes, withdraw</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div></div>`
+        : '<button type="button" class="link danger" data-act="confirm" data-what="withdraw">Withdraw my request</button>'}
+    </div>`;
+  }
+
+  function viewHide() {
+    const trip = state.hide.data.trip;
+    return `<div class="stack">
+      <a class="link" href="/rides" data-act="list">${BACK}Back to trips</a>
+      <h1 tabindex="-1">${trip.status === 'hidden' ? 'This trip is hidden' : 'Hide this reported trip?'}</h1>
+      <p class="sub">Posted by ${esc(trip.name)}. This is what everyone could see.</p>
+      ${tripCard(trip)}
+      ${errorLine()}
+      ${trip.status === 'live' ? `<button type="button" class="btn big" data-act="hide-yes" ${state.busy ? 'disabled' : ''}>Hide trip</button>` : `<p class="notice quiet" role="status">${trip.status === 'hidden' ? 'It no longer appears in the list and nobody new can ask to join.' : 'This trip is no longer live.'}</p>`}
+    </div>`;
+  }
+
+  function viewGone(message) {
+    return `<div class="stack"><a class="link" href="/rides" data-act="list">${BACK}Back to trips</a><p class="empty">${esc(message)}</p></div>`;
+  }
+
+  const VIEWS = { list: viewList, join: viewJoin, post: viewPost, verify: viewVerify, manage: viewManage, request: viewRequest, hide: viewHide };
+
+  function render(focusHeading) {
+    if (state.view === 'loading') { app.innerHTML = '<p class="empty">Loading trips…</p>'; return; }
+    if (state.view === 'failed') { app.innerHTML = `<div class="stack"><p class="empty">${esc(PROBLEMS.network)}</p><button type="button" class="btn" data-act="reload" style="align-self:center">Try again</button></div>`; return; }
+    if (state.view === 'gone') { app.innerHTML = viewGone(state.error || PROBLEMS.not_found); return; }
+    app.innerHTML = VIEWS[state.view]();
+    if (focusHeading) {
+      window.scrollTo(0, 0);
+      const heading = app.querySelector('h1');
+      if (heading) heading.focus({ preventScroll: true });
+    }
+  }
+
+  function go(view, changes) {
+    Object.assign(state, { error: null, invalid: [], busy: false, confirming: null }, changes, { view });
+    render(true);
+  }
+
+  /* ── Actions ─────────────────────────────────────── */
+
+  async function loadList() {
+    try {
+      const response = await fetch(API, { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error('bad status');
+      state.data = await response.json();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  const FIELD_HELP = {
+    name: 'Use your first name, letters only.',
+    email: 'Use an email ending in columbia.edu or barnard.edu.',
+    phone: 'Add a phone number with area code.',
+    note: 'Keep the note under 140 characters, with no links.',
+    date: 'Pick a day within the next 60 days.',
+    time: 'Pick a time that is still ahead.',
+  };
+
+  function showFieldProblems(body) {
+    state.invalid = Array.isArray(body.fields) ? body.fields : [];
+    if (body.error !== 'invalid') { state.error = problem(body); return; }
+    const help = [...new Set(state.invalid.map(name => FIELD_HELP[name] || 'Fill in every field marked with a red asterisk.'))];
+    state.error = help.join(' ');
+  }
+
+  function afterPosted(body, email) {
+    keepSession(email, body.session);
+    keepGrant('trips', { ...body.manage, depMs: body.trip.depMs, label: `${headline(body.trip)}, ${dayTitle(body.trip.date)}` });
+    if (!state.data.trips.some(t => t.id === body.trip.id)) state.data.trips.push(body.trip);
+    state.data.trips.sort((a, b) => a.depMs - b.depMs);
+    state.form = { ...state.form, date: '', time: '', note: '' };
+    openManage(body.manage, body.emailed === false ? 'unsent' : 'sent');
+  }
+
+  function afterRequested(body, email, trip) {
+    keepSession(email, body.session);
+    keepGrant('requests', { tripId: body.request.tripId, requestId: body.request.requestId, token: body.request.token, depMs: trip.depMs, label: `${headline(trip)}, ${dayTitle(trip.date)}` });
+    state.ask.note = '';
+    go('list', {
+      direction: trip.direction,
+      notice: `<strong>Request sent.</strong> If ${esc(trip.name)} accepts, we'll email you their contact details. They can already see yours.`,
+    });
+  }
+
+  async function submitPost() {
+    const form = state.form;
+    const missing = ['date', 'time', 'meet', 'bags', 'flex', 'name', 'email', 'phone'].filter(name => !String(form[name]).trim());
+    if (missing.length) {
+      state.invalid = missing;
+      state.error = 'Fill in every field marked with a red asterisk.';
+      return render();
+    }
+    state.busy = true; state.error = null; state.invalid = []; render();
+    rememberMe(form);
+    const { ok, body } = await call('post', { ...form, spots: Number(form.spots), session: sessionFor(form.email) });
+    state.busy = false;
+    if (ok && body.status === 'verify') return go('verify', { pending: { kind: 'post', id: body.pendingId, email: body.email }, code: '', resent: false });
+    if (ok && body.status === 'posted') return afterPosted(body, form.email);
+    showFieldProblems(body);
+    render();
+  }
+
+  async function submitJoin() {
+    const ask = state.ask;
+    const trip = state.data.trips.find(t => t.id === state.joinId);
+    const missing = ['name', 'email', 'phone'].filter(name => !String(ask[name]).trim());
+    if (missing.length) {
+      state.invalid = missing;
+      state.error = 'Add your first name, an email ending in columbia.edu or barnard.edu, and a phone number with area code.';
+      return render();
+    }
+    state.busy = true; state.error = null; state.invalid = []; render();
+    rememberMe(ask);
+    const { ok, body } = await call('join', { tripId: state.joinId, ...ask, session: sessionFor(ask.email) });
+    state.busy = false;
+    if (ok && body.status === 'verify') return go('verify', { pending: { kind: 'join', id: body.pendingId, email: body.email, trip }, code: '', resent: false });
+    if (ok && body.status === 'requested') return afterRequested(body, ask.email, trip);
+    showFieldProblems(body);
+    render();
+  }
+
+  async function submitVerify() {
+    const code = state.code.replace(/\D/g, '');
+    if (code.length !== 6) { state.error = 'Enter all 6 digits from the email.'; return render(); }
+    state.busy = true; state.error = null; render();
+    const pending = state.pending;
+    const { ok, body } = await call('verify', { pendingId: pending.id, code });
+    state.busy = false;
+    if (ok && body.status === 'posted') return afterPosted(body, pending.email);
+    if (ok && body.status === 'requested') return afterRequested(body, pending.email, pending.trip);
+    keepSession(pending.email, body.session);
+    state.error = body.error === 'wrong_code'
+      ? `That code doesn't match. ${body.triesLeft} ${body.triesLeft === 1 ? 'try' : 'tries'} left.`
+      : problem(body);
+    render();
+  }
+
+  async function openManage(grant, justPosted) {
+    const { ok, body } = await call('manage', grant);
+    if (!ok) return go('gone', { error: problem(body) });
+    go('manage', { manage: { grant, data: body, justPosted: justPosted || false, unsent: null } });
+  }
+
+  async function openRequest(grant) {
+    const { ok, body } = await call('request', grant);
+    if (!ok) return go('gone', { error: problem(body) });
+    // Once the rider has seen a final answer, the list stops showing "Requested".
+    if (body.status !== 'pending' && body.status !== 'accepted') dropGrant('requests', grant.tripId);
+    go('request', { request: { grant, data: body } });
+  }
+
+  async function act(name, el) {
+    if (name === 'reload') return start();
+    if (name === 'list') return go('list', { notice: null });
+    if (name === 'post') return go('post', { notice: null });
+    if (name === 'join') return go('join', { joinId: el.dataset.trip, notice: null });
+    if (name === 'verify-back') return go(state.pending.kind === 'post' ? 'post' : 'join');
+    if (name === 'open-manage') return myTrip(el.dataset.trip) ? openManage(myTrip(el.dataset.trip)) : go('list');
+    if (name === 'open-request') return myRequest(el.dataset.trip) ? openRequest(myRequest(el.dataset.trip)) : go('list');
+    if (name === 'confirm') { state.confirming = el.dataset.what; return render(); }
+    if (name === 'confirm-no') { state.confirming = null; return render(); }
+
+    if (name === 'resend') {
+      state.busy = true; state.error = null; render();
+      const { ok, body } = await call('resend', { pendingId: state.pending.id });
+      state.busy = false; state.resent = ok; state.code = '';
+      if (!ok) state.error = problem(body);
+      return render();
+    }
+    if (name === 'report') {
+      const { ok, body } = await call('report', { tripId: el.dataset.trip });
+      if (ok) state.reported[el.dataset.trip] = true; else state.error = problem(body);
+      return render();
+    }
+    if (name === 'decide') {
+      state.busy = true; state.error = null; render();
+      const { ok, body } = await call('decide', { ...state.manage.grant, requestId: el.dataset.request, decision: el.dataset.decision });
+      state.busy = false;
+      if (ok) {
+        state.manage.data = body;
+        state.manage.justPosted = false;
+        state.manage.unsent = el.dataset.decision === 'accept' && body.emailed === false ? el.dataset.request : null;
+      } else state.error = problem(body);
+      return render();
+    }
+    if (name === 'cancel-yes') {
+      state.busy = true; render();
+      const { ok, body } = await call('cancel', state.manage.grant);
+      state.busy = false; state.confirming = null;
+      if (ok) {
+        state.manage.data = body;
+        state.data.trips = state.data.trips.filter(t => t.id !== body.trip.id);
+        dropGrant('trips', body.trip.id);
+      } else state.error = problem(body);
+      return render();
+    }
+    if (name === 'withdraw-yes') {
+      state.busy = true; render();
+      const { ok, body } = await call('withdraw', state.request.grant);
+      state.busy = false; state.confirming = null;
+      if (ok) { state.request.data = body; dropGrant('requests', state.request.grant.tripId); } else state.error = problem(body);
+      return render();
+    }
+    if (name === 'hide-yes') {
+      state.busy = true; render();
+      const { ok, body } = await call('hide', { ...state.hide.grant, confirm: true });
+      state.busy = false;
+      if (ok) { state.hide.data = body; state.data.trips = state.data.trips.filter(t => t.id !== body.trip.id); } else state.error = problem(body);
+      return render();
+    }
+  }
+
+  /* ── Events ──────────────────────────────────────── */
+
+  app.addEventListener('click', event => {
+    const pick = event.target.closest('[data-pick]');
+    if (pick) {
+      const [group, name] = pick.dataset.pick.includes('.') ? pick.dataset.pick.split('.') : [null, pick.dataset.pick];
+      const value = name === 'spots' ? Number(pick.dataset.value) : pick.dataset.value;
+      if (group) {
+        state[group][name] = value;
+        // A different airport or direction has different meeting points.
+        if (name === 'airport' || name === 'direction') state.form.meet = '';
+      } else {
+        state[name] = value;
+        state.notice = null;
+      }
+      render();
+      const again = app.querySelector(`[data-pick="${pick.dataset.pick}"][data-value="${pick.dataset.value}"]`);
+      if (again) again.focus();
+      return;
+    }
+    const actor = event.target.closest('[data-act]');
+    if (actor) {
+      event.preventDefault();
+      act(actor.dataset.act, actor);
+    }
+  });
+
+  app.addEventListener('input', event => {
+    const input = event.target.closest('[data-field]');
+    if (!input) return;
+    if (input.dataset.field === 'code') {
+      state.code = input.value.replace(/\D/g, '').slice(0, 6);
+      if (input.value !== state.code) input.value = state.code;
+      return;
+    }
+    state[input.dataset.group][input.dataset.field] = input.value;
+  });
+
+  app.addEventListener('submit', event => {
+    event.preventDefault();
+    if (state.busy) return;
+    const kind = event.target.dataset.form;
+    if (kind === 'post') submitPost();
+    else if (kind === 'join') submitJoin();
+    else if (kind === 'verify') submitVerify();
+  });
+
+  /* ── Start ───────────────────────────────────────── */
+
+  /* The sponsor banner is read from the home page, so there is only one place to change it. */
+  async function showAd() {
+    try {
+      const html = await (await fetch('/', { headers: { Accept: 'text/html' } })).text();
+      const slot = new DOMParser().parseFromString(html, 'text/html').querySelector('.desktop-ad-slot a');
+      const image = slot && slot.querySelector('img');
+      const target = document.getElementById('rides-ad');
+      if (!slot || !image || !target || !/^https:\/\//.test(slot.getAttribute('href') || '')) return;
+      const link = document.createElement('a');
+      link.href = slot.getAttribute('href');
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('aria-label', slot.getAttribute('aria-label') || 'Sponsor');
+      const img = document.createElement('img');
+      img.src = `/${String(image.getAttribute('src') || '').replace(/^\//, '')}`;
+      img.alt = image.getAttribute('alt') || '';
+      img.width = 728; img.height = 90;
+      link.append(img);
+      target.append(link);
+      target.hidden = false;
+    } catch (_) { /* the page works without the banner */ }
+  }
+
+  async function start() {
+    state.view = 'loading';
+    render();
+    if (!await loadList()) { state.view = 'failed'; return render(); }
+
+    const link = String(window.__ridesLink || '');
+    window.__ridesLink = '';
+    const [kind, rest] = link.split('=');
+    const parts = (rest || '').split('.');
+    if (kind === 'manage' && parts.length === 2) {
+      const grant = { tripId: parts[0], token: parts[1] };
+      const { ok, body } = await call('manage', grant);
+      if (!ok) return go('gone', { error: problem(body) });
+      if (body.trip.status === 'live') keepGrant('trips', { ...grant, depMs: body.trip.depMs, label: `${headline(body.trip)}, ${dayTitle(body.trip.date)}` });
+      return go('manage', { manage: { grant, data: body, justPosted: false, unsent: null } });
+    }
+    if (kind === 'request' && parts.length === 3) {
+      const grant = { tripId: parts[0], requestId: parts[1], token: parts[2] };
+      const { ok, body } = await call('request', grant);
+      if (!ok) return go('gone', { error: problem(body) });
+      if (body.status === 'pending' || body.status === 'accepted') keepGrant('requests', { ...grant, depMs: body.trip.depMs, label: `${headline(body.trip)}, ${dayTitle(body.trip.date)}` });
+      return go('request', { request: { grant, data: body } });
+    }
+    if (kind === 'hide' && parts.length === 2) {
+      const grant = { tripId: parts[0], token: parts[1] };
+      const { ok, body } = await call('hide', grant);
+      if (!ok) return go('gone', { error: problem(body) });
+      return go('hide', { hide: { grant, data: body } });
+    }
+    go('list');
+  }
+
+  /* A private link opened while the page is already showing only changes the hash. */
+  window.addEventListener('hashchange', () => {
+    if (location.hash.length < 2) return;
+    window.__ridesLink = location.hash.slice(1);
+    history.replaceState(null, '', location.pathname);
+    start();
+  });
+
+  showAd();
+  start();
+}());
