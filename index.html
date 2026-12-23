@@ -755,7 +755,7 @@
     }
     .cat-tabs::-webkit-scrollbar { display: none; }
     .cat-tabs-inner { gap: 0; }
-    .cat-tab { font-size: 0.78rem; padding: 0.35rem 0.55rem 0.45rem; scroll-snap-align: start; }
+    .cat-tab { font-size: 0.75rem; padding: 0.35rem 0.4375rem 0.45rem; scroll-snap-align: start; }
   }
 
   /* ── Dining vote button (inline in row) ───────── */
@@ -1039,6 +1039,7 @@
     <a class="cat-tab" href="/hours/cafes" data-cat="cafe">Cafes</a>
     <a class="cat-tab" href="/hours/fitness" data-cat="fitness">Fitness</a>
     <a class="cat-tab" href="/hours/student-life" data-cat="student">Services</a>
+    <a class="cat-tab" href="/rides">Rides</a>
    </div>
   </nav>
   <div class="controls-inner">
@@ -2061,7 +2062,7 @@ function renderCatTabs() {
 
 document.getElementById('cat-tabs').addEventListener('click', e => {
   const tab = e.target.closest('.cat-tab');
-  if (!tab) return;
+  if (!tab || !tab.dataset.cat) return; // a tab with no category is its own page: let the link navigate
   e.preventDefault();
   activeCat = tab.dataset.cat;
   render();

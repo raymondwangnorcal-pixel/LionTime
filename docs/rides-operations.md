@@ -74,7 +74,12 @@ code, trips up to 60 days ahead. All of them are in `LIMITS` in
 
 ## Launch steps
 
-1. Add the three settings and redeploy. `/rides` works but nothing links to it.
-2. Post, join and accept with real Columbia and Barnard inboxes.
-3. Add the Rides tab to `index.html`, add `/rides` to the sitemap, and remove
-   the `noindex` line from `rides.html`.
+1. Add the three settings and redeploy. Done 2026-12-22.
+2. Add the Rides tab to `index.html`, add `/rides` to the sitemap, and remove
+   the `noindex` line from `rides.html`. Done 2026-12-22 (DEC-0108).
+3. Post, join and accept with real Columbia and Barnard inboxes.
+
+To take the tab down again, delete the Rides link from the tab row in
+`index.html`. To close Rides without a code change, set `RIDES_ENABLED` to
+anything but `true` and redeploy; the tab then leads to the "isn't open yet"
+page.

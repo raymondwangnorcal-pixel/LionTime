@@ -406,6 +406,7 @@ const urls = [
   ...catPages.map(c => ({ loc: c.url, priority: '0.8', freq: 'daily' })),
   ...pages.filter(p => !NOINDEX.has(p.id))
     .map(p => ({ loc: p.url, priority: '0.7', freq: 'weekly' })),
+  { loc: `${ORIGIN}/rides`, priority: '0.6', freq: 'daily' },
   { loc: `${ORIGIN}/privacy`, priority: '0.2', freq: 'yearly' },
 ];
 
