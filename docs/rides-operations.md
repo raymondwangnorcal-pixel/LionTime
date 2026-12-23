@@ -53,7 +53,7 @@ posters can still open their trips, accept, decline and cancel.
 | `requests:<tripId>` | Riders' names, emails, phones, notes | Same as the trip |
 | `taken:<tripId>` | Spots taken | Same as the trip |
 | `public` | Public cards only, no contact details | Each card when its trip leaves |
-| `pending:<id>` | A post or request waiting for its code | 10 minutes |
+| `pending:<id>` | A post or request waiting for its code | 30 minutes |
 | `session:<hash>` | Scrambled email for a confirmed browser | 30 days |
 | `email:<hash>` | Which trips and requests an email has, for the limits | About two months after the last trip |
 | `count:*`, `mark:*` | Rate limits, the daily email count, report marks | One hour to two days |

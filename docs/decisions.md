@@ -2068,3 +2068,17 @@
 - Supersedes: DEC-0107 in part — trips no longer carry bags or flexibility.
 - Evidence: The user's 2026-12-22 requests "Make it impossible to list a time or date that has already passed" and "Remove the your bags and flexible by".
 - Privacy waivers: none
+
+## DEC-0110 — Rides: codes last 30 minutes and earlier codes keep working
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: A Rides code works for 30 minutes (was 10). Asking for a new code no longer cancels the earlier one: every code sent for the same post or request is accepted, and asking again restarts the 30 minutes. The code screen says the email can take a few minutes. The limits of five wrong tries and three codes per email per hour are unchanged.
+- Rationale: In the owner's first live test on 2026-12-22, Resend handed the code email to Columbia's mail servers at once, but it reached his inbox slowly. With a 10-minute life and a resend that cancelled the earlier code, a slow first email arrived either expired or already replaced. The sending side has SPF, DKIM and DMARC in place, so the delay is not something LionHour can remove; the code has to outlast it.
+- Scope: `lib/rides-rules.js` (`LIMITS.codeTtlSeconds`, `publicConfig`), `lib/rides-service.js` (`holdForCode`, `verify`, `resend`), `lib/rides-email.js`, `assets/rides.js`, `tests/rides-service.test.mjs`, `docs/rides-operations.md`.
+- Implementation: pending
+- Recorded against HEAD: `36daf184ef0d5e277fbdaff07d04b889fc0ce77b`
+- Supersedes: DEC-0107 in part — the code lifetime.
+- Evidence: Resend's log for the two code emails sent 2026-12-23 04:35 and 04:49 UTC, both "delivered"; the owner's report that the code "takes too long to arrive".
+- Privacy waivers: none

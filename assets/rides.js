@@ -311,7 +311,7 @@
       <button type="button" class="link" data-act="verify-back">${BACK}Change email</button>
       <div>
         <h1 tabindex="-1">Check your email</h1>
-        <p class="sub" style="overflow-wrap:anywhere">We sent a 6-digit code to ${esc(state.pending.email)}. It works for 10 minutes.</p>
+        <p class="sub" style="overflow-wrap:anywhere">We sent a 6-digit code to ${esc(state.pending.email)}. It can take a few minutes to arrive, and it works for ${esc(state.data.config.codeMinutes || 30)} minutes.</p>
       </div>
       <section class="card">
         <label><span>Code${STAR}</span><input class="code" data-field="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required value="${esc(state.code)}"></label>
@@ -319,7 +319,7 @@
         <button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>${posting ? 'Confirm and post trip' : 'Confirm and ask to join'}</button>
         <button type="button" class="link" style="align-self:center" data-act="resend" ${state.busy ? 'disabled' : ''}>${state.resent ? 'New code sent' : 'Send a new code'}</button>
       </section>
-      <p class="muted">The email comes from LionHour Rides, so check spam if you don't see it. You only need a code to post or join a ride, and this browser won't ask again for 30 days.</p>
+      <p class="muted">The email comes from LionHour Rides, so check spam if you don't see it. If you ask for a new code, the earlier one still works. You only need a code to post or join a ride, and this browser won't ask again for 30 days.</p>
     </form>`;
   }
 

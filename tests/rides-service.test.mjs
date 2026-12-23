@@ -49,7 +49,7 @@ test('posting takes a code sent to the poster, in one email with the private lin
   assert.equal(reused.body.error, 'code_expired');
 });
 
-test('a code stops working after five wrong tries or ten minutes', async () => {
+test('a code stops working after five wrong tries or 30 minutes', async () => {
   const h = createHarness();
   const first = await h.post({ action: 'post', ...TRIP, ...POSTER });
   const bad = h.lastCode(POSTER.email) === '123456' ? '654321' : '123456';
@@ -60,9 +60,26 @@ test('a code stops working after five wrong tries or ten minutes', async () => {
   assert.equal((await h.post({ action: 'verify', pendingId: first.body.pendingId, code: h.lastCode(POSTER.email) })).body.error, 'code_expired');
 
   const second = await h.post({ action: 'post', ...TRIP, ...POSTER });
-  h.advance(10 * 60 * 1000 + 1000);
+  h.advance(29 * 60 * 1000);
+  assert.match(h.outbox.at(-1).text, /It works for 30 minutes\./);
+  h.advance(60 * 1000 + 1000);
   assert.equal((await h.post({ action: 'verify', pendingId: second.body.pendingId, code: h.lastCode(POSTER.email) })).body.error, 'code_expired');
   assert.equal((await h.list()).trips.length, 0);
+});
+
+test('a slow first email still works after a new code is asked for', async () => {
+  const h = createHarness();
+  const started = await h.post({ action: 'post', ...TRIP, ...POSTER });
+  const firstCode = h.lastCode(POSTER.email);
+  h.advance(20 * 60 * 1000);
+  assert.equal((await h.post({ action: 'resend', pendingId: started.body.pendingId })).status, 200);
+  const secondCode = h.lastCode(POSTER.email);
+  h.advance(15 * 60 * 1000); // 35 minutes after posting, 15 after the new code
+  const wrong = [firstCode, secondCode].includes('123456') ? '654321' : '123456';
+  assert.equal((await h.post({ action: 'verify', pendingId: started.body.pendingId, code: wrong })).body.error, 'wrong_code');
+  const done = await h.post({ action: 'verify', pendingId: started.body.pendingId, code: firstCode });
+  assert.equal(done.body.status, 'posted', 'the first code is still good, and asking again restarts the 30 minutes');
+  assert.equal((await h.post({ action: 'verify', pendingId: started.body.pendingId, code: secondCode })).body.error, 'code_expired', 'a used post cannot be confirmed twice');
 });
 
 test('a confirmed browser needs no new code for the same email, but does for another', async () => {
