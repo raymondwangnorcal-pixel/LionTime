@@ -98,7 +98,7 @@
     invalid: [],
     joinId: null,
     ask: { name: me.name || '', email: me.email || '', phone: me.phone || '', note: '' },
-    form: { direction: 'to_airport', airport: 'JFK', date: '', time: '', meet: '', spots: 2, note: '', name: me.name || '', email: me.email || '', phone: me.phone || '' },
+    form: { direction: '', airport: '', date: '', time: '', meet: '', spots: 2, note: '', name: me.name || '', email: me.email || '', phone: me.phone || '' },
     step: 1,
     manage: null,
     request: null,
@@ -298,6 +298,8 @@
   function viewPost() {
     const config = state.data.config;
     const form = state.form;
+    // Nothing is picked for the person: the later screens need both choices from the first.
+    if (!form.direction || !config.airports[form.airport]) state.step = 1;
     const step = state.step;
     const fromAirport = form.direction === 'from_airport';
     const back = step === 1
@@ -308,6 +310,8 @@
         <h1 tabindex="-1">Post a trip</h1>
         <ol class="steps" aria-label="Step ${step} of 3">${STEPS.map((label, i) => `<li${i + 1 === step ? ' aria-current="step"' : ''}${i + 1 < step ? ' class="done"' : ''}><span>${i + 1 < step ? TICK : i + 1}</span>${esc(label)}</li>`).join('')}</ol>
       </div>`;
+    // Back sits opposite the button that moves forward, on every screen.
+    const foot = forward => `<div class="form-foot"><button type="button" class="btn big plain" ${step === 1 ? 'data-act="list"' : `data-act="post-step" data-step="${step - 1}"`}>${BACK}Back</button>${forward}</div>`;
     const choice = (name, value, inner) => `<button type="button" class="choice" data-pick="form.${name}" data-value="${esc(value)}" aria-pressed="${String(form[name]) === String(value)}">${inner}<span class="tick">${TICK}</span></button>`;
     const route = `${fromAirport ? `${esc(airportName(form.airport))} to Columbia` : `Columbia to ${esc(airportName(form.airport))}`}`;
 
@@ -316,19 +320,20 @@
         ${head}
         <section class="card">
           <div class="field"><span>Direction${STAR}</span>
-            <div class="choices two-up" role="group" aria-label="Direction">
+            <div class="choices two-up${state.invalid.includes('direction') ? ' needs-pick' : ''}" role="group" aria-label="Direction">
               ${choice('direction', 'to_airport', `<span class="icon">${plane(-35)}</span><strong>To the airport</strong><small>Leaving campus</small>`)}
               ${choice('direction', 'from_airport', `<span class="icon">${plane(35)}</span><strong>From the airport</strong><small>Heading back to campus</small>`)}
             </div>
           </div>
           <div class="field"><span>Airport${STAR}</span>
-            <div class="choices three-up" role="group" aria-label="Airport">
+            <div class="choices three-up${state.invalid.includes('airport') ? ' needs-pick' : ''}" role="group" aria-label="Airport">
               ${Object.entries(config.airports).map(([id, a]) => choice('airport', id, `<span class="iata">${esc(id)}</span><small>${esc(AIRPORT_NAMES[id] || a.name)}</small>`)).join('')}
             </div>
           </div>
           <p class="muted legend"><span class="req">*</span> Required</p>
         </section>
-        <div class="form-foot"><button type="submit" class="btn big">Next${NEXT}</button></div>
+        ${errorLine()}
+        ${foot(`<button type="submit" class="btn big">Next${NEXT}</button>`)}
       </form>`;
     }
 
@@ -354,7 +359,7 @@
           <p class="muted"><span class="req">*</span> Required. All times are Eastern.</p>
         </section>
         ${errorLine()}
-        <div class="form-foot"><button type="submit" class="btn big">Next${NEXT}</button></div>
+        ${foot(`<button type="submit" class="btn big">Next${NEXT}</button>`)}
       </form>`;
     }
 
@@ -367,7 +372,7 @@
         <p class="muted">We'll email you a private link. It's the only way to see who asks to join and to accept them, so use an address you can open.</p>
       </section>
       ${errorLine()}
-      <div class="form-foot"><button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>Post trip</button></div>
+      ${foot(`<button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>Post trip</button>`)}
     </form>`;
   }
 
@@ -507,7 +512,7 @@
     mark('posted', trip, body.cancel ? { cancelToken: body.cancel.cancelToken, label: `${headline(trip)}, ${dayTitle(trip.date)}` } : {});
     if (!state.data.trips.some(t => t.id === trip.id)) state.data.trips.push(trip);
     state.data.trips.sort((a, b) => a.depMs - b.depMs);
-    state.form = { ...state.form, date: '', time: '', meet: '', note: '' };
+    state.form = { ...state.form, direction: '', airport: '', date: '', time: '', meet: '', note: '' };
     go('list', {
       step: 1, direction: trip.direction, airport: 'All',
       notice: `<strong>Your trip is posted.</strong> We emailed a private link to ${esc(body.email)}. Open it to see who asks to join and to accept them. ${SLOW_MAIL}`,
@@ -528,7 +533,15 @@
 
   async function submitPost() {
     const form = state.form;
-    if (state.step === 1) return go('post', { step: 2 });
+    if (state.step === 1) {
+      const missing = ['direction', 'airport'].filter(name => !form[name]);
+      if (missing.length) {
+        state.invalid = missing;
+        state.error = missing.length === 2 ? 'Choose a direction and an airport.' : missing[0] === 'direction' ? 'Choose a direction.' : 'Choose an airport.';
+        return render();
+      }
+      return go('post', { step: 2 });
+    }
 
     if (state.step === 2) {
       const needed = form.direction === 'from_airport' ? ['date', 'time', 'meet'] : ['date', 'time'];
@@ -690,7 +703,12 @@
       if (group) {
         state[group][name] = value;
         // A different airport or direction has different meeting points.
-        if (name === 'airport' || name === 'direction') state.form.meet = '';
+        if (name === 'airport' || name === 'direction') {
+          state.form.meet = '';
+          state.invalid = state.invalid.filter(field => field !== name);
+          if (!state.invalid.length) state.error = null;
+          else if (state.view === 'post' && state.step === 1) state.error = state.invalid[0] === 'direction' ? 'Choose a direction.' : 'Choose an airport.';
+        }
       } else {
         state[name] = value;
         state.notice = null;
