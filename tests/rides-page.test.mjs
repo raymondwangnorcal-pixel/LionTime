@@ -198,6 +198,7 @@ test('a poster and a rider can match from start to finish in a real browser', as
   await rider.getByRole('button', { name: "Ask to join Priya's ride" }).click();
   await rider.getByText('Request sent.').waitFor();
   await rider.locator('.badge', { hasText: 'Requested' }).waitFor();
+  assert.match(await rider.getByRole('region', { name: 'Your trips and requests' }).innerText(), /9:00 AM to JFK[\s\S]*We emailed you a link to your request/);
   assert.equal(await rider.getByRole('button', { name: 'See request' }).count(), 0, 'the rider gets their link by email, not in the browser');
 
   /* ── Poster opens the emailed link, sees the rider's details, accepts ── */
@@ -273,18 +274,20 @@ test('a poster can cancel their own trip straight from the Rides page', async (t
   await postTrip('15:30');
   await harness.joinTrip((await harness.list()).trips[0].id);
 
-  // Each of this browser's trips can be cancelled from the list and from "Yours".
+  // "Yours" is the one place to act on this browser's trips. The list only marks them.
   const yours = page.getByRole('region', { name: 'Your trips and requests' });
   assert.equal(await yours.locator('button', { hasText: 'Cancel trip' }).count(), 2);
-  assert.equal(await page.locator('.trip').locator('button', { hasText: 'Cancel trip' }).count(), 2);
+  assert.equal(await page.locator('.trip button').count(), 0, 'your own trips offer no Ask to join, and no second Cancel');
+  assert.equal(await page.locator('.trip .badge', { hasText: 'Your trip' }).count(), 2);
+  assert.match(await yours.innerText(), /9:00 AM to JFK[\s\S]*Requests come by email/);
 
   // Cancelling asks first, and "Keep it" changes nothing.
-  await page.locator('.trip', { hasText: '9:00 AM to JFK' }).locator('button', { hasText: 'Cancel trip' }).click();
-  await page.getByText('Cancel this trip?').waitFor();
+  await yours.locator('.mine-item', { hasText: '9:00 AM to JFK' }).locator('button', { hasText: 'Cancel trip' }).click();
+  await yours.getByText(/Cancel your 9:00 AM to JFK/).waitFor();
   await page.getByRole('button', { name: 'Keep it' }).click();
   assert.equal((await harness.list()).trips.length, 2);
 
-  await page.locator('.trip', { hasText: '9:00 AM to JFK' }).locator('button', { hasText: 'Cancel trip' }).click();
+  await yours.locator('.mine-item', { hasText: '9:00 AM to JFK' }).locator('button', { hasText: 'Cancel trip' }).click();
   await page.getByRole('button', { name: 'Yes, cancel it' }).click();
   await page.getByText('Your trip is cancelled.').waitFor();
   assert.deepEqual((await harness.list()).trips.map(trip => trip.time), ['15:30']);
@@ -292,7 +295,7 @@ test('a poster can cancel their own trip straight from the Rides page', async (t
   assert.match(harness.outbox.at(-1).subject, /cancelled/, 'the rider who asked is told');
   assert.equal(harness.outbox.at(-1).to, RIDER.email);
 
-  // The other one goes from "Yours", and stays gone after a reload.
+  // The other one goes the same way, and stays gone after a reload.
   await yours.locator('button', { hasText: 'Cancel trip' }).click();
   await yours.getByText(/Cancel your 3:30 PM to JFK/).waitFor();
   await yours.getByRole('button', { name: 'Yes, cancel it' }).click();
@@ -301,6 +304,27 @@ test('a poster can cancel their own trip straight from the Rides page', async (t
   await page.reload();
   await page.getByText('No trips to the airports yet.').waitFor();
   assert.equal(await page.getByRole('button', { name: /Cancel/ }).count(), 0);
+});
+
+test('the Rides header lines up with the home page header', async (t) => {
+  const harness = createHarness({ startMs: Date.now() });
+  const { base } = await serve(t, harness);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const measure = async (path, width) => {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    await page.route('**/*.png', route => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) }));
+    await page.goto(`${base}${path}`);
+    await page.locator('.site-title').waitFor();
+    if (path === '/rides') await page.locator('#rides-ad a').waitFor();
+    const box = async selector => { const b = await page.locator(selector).first().boundingBox(); return [b.x, b.y, b.width, b.height].map(Math.round); };
+    const result = { header: await box('.header'), title: await box('.site-title'), ad: await box(path === '/' ? '.desktop-ad-slot' : '#rides-ad'), links: await box('.header-actions') };
+    await page.close();
+    return result;
+  };
+  for (const width of [1280, 760, 390]) {
+    assert.deepEqual(await measure('/rides', width), await measure('/', width), `title, banner and links sit in the same places at ${width}px`);
+  }
 });
 
 test('before Rides is switched on, the page loads and says it is not open yet', async (t) => {
