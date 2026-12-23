@@ -6,7 +6,7 @@ import { createHarness, POSTER, RIDER, TRIP } from './helpers/rides-harness.mjs'
 const HOUR = 3600 * 1000;
 const rider = n => ({ name: `Rider${'abcdefghij'[n]}`, email: `rider${n}@columbia.edu`, phone: `212-555-01${String(n).padStart(2, '0')}` });
 
-test('browsing needs no code and never exposes an email or phone number', async () => {
+test('browsing needs nothing and never exposes an email or phone number', async () => {
   const h = createHarness();
   const { trip } = await h.postTrip();
   await h.joinTrip(trip.id);
@@ -25,55 +25,53 @@ test('browsing needs no code and never exposes an email or phone number', async 
   }
 });
 
-test('posting takes a code sent to the poster, in one email with the private link', async () => {
+test('posting needs no code: the trip is live at once and the private link goes only to the inbox', async () => {
   const h = createHarness();
-  const started = await h.post({ action: 'post', ...TRIP, ...POSTER });
-  assert.equal(started.body.status, 'verify');
-  assert.equal((await h.list()).trips.length, 0, 'nothing is public before the code is confirmed');
+  const done = await h.post({ action: 'post', ...TRIP, ...POSTER });
+  assert.equal(done.status, 200);
+  assert.equal(done.body.status, 'posted');
+  assert.equal((await h.list()).trips.length, 1, 'the trip is public straight away');
   assert.equal(h.outbox.length, 1);
   assert.equal(h.outbox[0].to, POSTER.email);
+  assert.equal(h.outbox[0].subject, 'Your LionHour Rides trip is posted');
   assert.match(h.outbox[0].text, /https:\/\/lionhour\.test\/rides#manage=/);
+  assert.match(h.outbox[0].text, /If you didn't post this trip/);
 
-  const wrong = await h.post({ action: 'verify', pendingId: started.body.pendingId, code: '000000' === h.lastCode(POSTER.email) ? '111111' : '000000' });
-  assert.equal(wrong.status, 400);
-  assert.equal(wrong.body.error, 'wrong_code');
-  assert.equal(wrong.body.triesLeft, LIMITS.codeTries - 1);
-
-  const done = await h.post({ action: 'verify', pendingId: started.body.pendingId, code: h.lastCode(POSTER.email) });
-  assert.equal(done.body.status, 'posted');
-  assert.ok(done.body.session);
-  assert.equal((await h.list()).trips.length, 1);
-  assert.equal(h.outbox.length, 1, 'no second email for a first-time poster');
-
-  const reused = await h.post({ action: 'verify', pendingId: started.body.pendingId, code: h.lastCode(POSTER.email) });
-  assert.equal(reused.body.error, 'code_expired');
+  // Nothing proved the address is theirs, so the browser that submitted gets no key.
+  const [tripId, token] = h.linkFrom(POSTER.email, 'manage');
+  assert.deepEqual(Object.keys(done.body).sort(), ['email', 'status', 'trip']);
+  assert.ok(!JSON.stringify(done.body).includes(token), 'the reply carries no manage link');
+  assert.equal((await h.post({ action: 'manage', tripId, token })).status, 200, 'the emailed link opens the trip');
+  for (const gone of ['verify', 'resend']) assert.equal((await h.post({ action: gone })).body.error, 'unknown_action');
 });
 
-test('a code stops working after five wrong tries or ten minutes', async () => {
+test('asking to join needs no code, and the rider\'s private link goes only to their inbox', async () => {
   const h = createHarness();
-  const first = await h.post({ action: 'post', ...TRIP, ...POSTER });
-  const bad = h.lastCode(POSTER.email) === '123456' ? '654321' : '123456';
-  for (let i = 0; i < LIMITS.codeTries - 1; i++) {
-    assert.equal((await h.post({ action: 'verify', pendingId: first.body.pendingId, code: bad })).body.error, 'wrong_code');
+  const { trip } = await h.postTrip();
+  const asked = await h.post({ action: 'join', tripId: trip.id, ...RIDER });
+  assert.deepEqual(asked.body, { status: 'requested', email: RIDER.email });
+  const toRider = h.outbox.find(m => m.to === RIDER.email);
+  assert.equal(toRider.subject, "You asked to join Priya's ride");
+  assert.match(toRider.text, /rides#request=/);
+  assert.ok(!toRider.text.includes(POSTER.email) && !toRider.text.includes(POSTER.phone), 'no poster contact before acceptance');
+  const [tripId, requestId, token] = h.linkFrom(RIDER.email, 'request');
+  assert.equal((await h.post({ action: 'request', tripId, requestId, token })).body.status, 'pending');
+});
+
+test('only Columbia and Barnard addresses can post or join, with no check that the inbox is theirs', async () => {
+  const h = createHarness();
+  for (const email of ['a@gmail.com', 'a@evilcolumbia.edu', 'a@columbia.edu.evil.com', 'a@nyu.edu', 'columbia.edu']) {
+    const refused = await h.post({ action: 'post', ...TRIP, ...POSTER, email });
+    assert.deepEqual([refused.status, refused.body.fields], [400, ['email']], email);
   }
-  assert.equal((await h.post({ action: 'verify', pendingId: first.body.pendingId, code: bad })).body.error, 'too_many_tries');
-  assert.equal((await h.post({ action: 'verify', pendingId: first.body.pendingId, code: h.lastCode(POSTER.email) })).body.error, 'code_expired');
-
-  const second = await h.post({ action: 'post', ...TRIP, ...POSTER });
-  h.advance(10 * 60 * 1000 + 1000);
-  assert.equal((await h.post({ action: 'verify', pendingId: second.body.pendingId, code: h.lastCode(POSTER.email) })).body.error, 'code_expired');
-  assert.equal((await h.list()).trips.length, 0);
-});
-
-test('a confirmed browser needs no new code for the same email, but does for another', async () => {
-  const h = createHarness();
-  const first = await h.postTrip();
-  const again = await h.post({ action: 'post', ...TRIP, time: '12:00', ...POSTER, session: first.session });
-  assert.equal(again.body.status, 'posted');
-  assert.equal(h.outbox.at(-1).subject, 'Your LionHour Rides trip is posted');
-
-  const other = await h.post({ action: 'post', ...TRIP, ...RIDER, session: first.session });
-  assert.equal(other.body.status, 'verify', 'a session only vouches for its own email');
+  assert.equal(h.outbox.length, 0);
+  let n = 0;
+  for (const email of ['ab1@columbia.edu', 'ab2@barnard.edu', 'ab3@tc.columbia.edu', 'AB4@CUMC.Columbia.edu']) {
+    const ok = await h.post({ action: 'post', ...TRIP, time: `1${n++}:00`, ...POSTER, email });
+    assert.equal(ok.body.status, 'posted', email);
+  }
+  const { trip } = await h.postTrip({ time: '15:00' }, RIDER);
+  assert.deepEqual((await h.post({ action: 'join', tripId: trip.id, ...POSTER, email: 'x@yale.edu' })).body.fields, ['email']);
 });
 
 test('the poster sees a rider\'s contact details as soon as they ask; the rider waits for acceptance', async () => {
@@ -102,7 +100,7 @@ test('the poster sees a rider\'s contact details as soon as they ask; the rider 
   assert.equal((await h.list()).trips[0].spotsLeft, 1);
 });
 
-test('a first-time match costs four emails', async () => {
+test('a match costs four emails', async () => {
   const h = createHarness();
   const { trip, manage } = await h.postTrip();
   const { request } = await h.joinTrip(trip.id);
@@ -146,12 +144,15 @@ test('a car cannot be overfilled, even when two riders are accepted at once', as
 test('declining tells the rider, hides their contact details, and blocks asking the same trip again', async () => {
   const h = createHarness();
   const { trip, manage } = await h.postTrip();
-  const { request, session } = await h.joinTrip(trip.id);
+  const { request } = await h.joinTrip(trip.id);
   const declined = await h.post({ action: 'decide', ...manage, requestId: request.requestId, decision: 'decline' });
   assert.deepEqual(declined.body.requests, [{ id: request.requestId, name: 'Maya', note: '', status: 'declined' }]);
   assert.equal(declined.body.trip.spotsLeft, 2);
   assert.match(h.outbox.at(-1).subject, /declined/);
-  assert.equal((await h.post({ action: 'join', tripId: trip.id, ...RIDER, session })).body.error, 'already_requested');
+  const sent = h.outbox.length;
+  assert.equal((await h.post({ action: 'join', tripId: trip.id, ...RIDER })).body.status, 'requested', 'answers like any request');
+  assert.equal(h.outbox.length, sent, 'but sends nothing');
+  assert.equal((await h.post({ action: 'manage', ...manage })).body.requests.length, 1, 'and adds no second request');
 });
 
 test('a rider can withdraw, which frees an accepted spot and tells the poster', async () => {
@@ -194,68 +195,65 @@ test('cancelling removes the trip from the list and emails everyone still waitin
   assert.equal((await h.postTrip({ time: '10:00' })).trip.time, '10:00', 'the poster can post again');
 });
 
-test('limits: two upcoming trips and five open requests per email, and no asking to join your own trip', async () => {
+test('limits: two upcoming trips and five open requests per email', async () => {
   const h = createHarness();
-  const first = await h.postTrip();
+  await h.postTrip();
   await h.postTrip({ time: '10:00' });
-  assert.equal((await h.post({ action: 'post', ...TRIP, time: '11:00', ...POSTER, session: first.session })).body.error, 'trip_limit');
-  assert.equal((await h.post({ action: 'join', tripId: first.trip.id, ...POSTER, session: first.session })).body.error, 'own_trip');
+  assert.equal((await h.post({ action: 'post', ...TRIP, time: '11:00', ...POSTER })).body.error, 'trip_limit');
+  assert.equal((await h.list()).trips.length, 2);
 
   const trips = [];
   for (let i = 1; i <= 6; i++) trips.push((await h.postTrip({ time: `1${i}:30` }, rider(Math.ceil(i / 2)))).trip);
-  let session;
-  for (const trip of trips.slice(0, 5)) {
-    const joined = session
-      ? (await h.post({ action: 'join', tripId: trip.id, ...RIDER, session })).body
-      : await h.joinTrip(trip.id);
-    assert.equal(joined.status, 'requested');
-    session = session || joined.session;
-  }
-  assert.equal((await h.post({ action: 'join', tripId: trips[5].id, ...RIDER, session })).body.error, 'request_limit');
+  for (const trip of trips.slice(0, 5)) assert.equal((await h.joinTrip(trip.id)).status, 'requested');
+  assert.equal((await h.post({ action: 'join', tripId: trips[5].id, ...RIDER })).body.error, 'request_limit');
 });
 
-test('nobody can test a guessed email against a trip before confirming that email', async () => {
+test('typing the poster\'s own address, or one that already asked, reveals nothing and changes nothing', async () => {
   const h = createHarness();
-  const first = await h.postTrip();
-  await h.postTrip({ time: '10:00' }, POSTER, first.session);
+  const { trip, manage } = await h.postTrip();
+  await h.joinTrip(trip.id);
+  const before = h.outbox.length;
 
-  const guess = await h.post({ action: 'join', tripId: first.trip.id, ...POSTER });
-  assert.equal(guess.body.status, 'verify', 'the answer is the same for any address');
-  const owner = await h.post({ action: 'verify', pendingId: guess.body.pendingId, code: h.lastCode(POSTER.email) });
-  assert.equal(owner.body.error, 'own_trip', 'only the owner of the inbox learns it is their trip');
-  assert.ok(owner.body.session);
-
-  const third = await h.post({ action: 'post', ...TRIP, time: '11:00', ...POSTER });
-  assert.equal(third.body.status, 'verify');
-  const limited = await h.post({ action: 'verify', pendingId: third.body.pendingId, code: h.lastCode(POSTER.email) });
-  assert.equal(limited.body.error, 'trip_limit');
-  assert.equal((await h.list()).trips.length, 2);
+  const stranger = await h.post({ action: 'join', tripId: trip.id, ...rider(1) });
+  const asPoster = await h.post({ action: 'join', tripId: trip.id, ...rider(2), email: POSTER.email });
+  const again = await h.post({ action: 'join', tripId: trip.id, ...rider(3), email: RIDER.email });
+  for (const result of [asPoster, again]) {
+    assert.deepEqual([result.status, Object.keys(result.body).sort(), result.body.status], [stranger.status, Object.keys(stranger.body).sort(), 'requested']);
+  }
+  assert.equal(h.outbox.length, before + 2, 'only the stranger\'s real request sent email');
+  const view = await h.post({ action: 'manage', ...manage });
+  assert.deepEqual(view.body.requests.map(r => r.name).sort(), ['Maya', 'Riderb']);
 });
 
-test('codes are limited per email and per network, and the hour window resets', async () => {
+test('posts and requests are limited per email and per network, and the hour window resets', async () => {
   const h = createHarness();
-  for (let i = 0; i < LIMITS.codesPerEmailPerHour; i++) {
-    assert.equal((await h.post({ action: 'post', ...TRIP, ...POSTER })).body.status, 'verify');
+  const statuses = [];
+  for (let i = 0; i < LIMITS.startsPerEmailPerHour; i++) {
+    const result = await h.post({ action: 'post', ...TRIP, time: `1${i}:00`, ...POSTER });
+    statuses.push(result.body.status || result.body.error);
   }
-  assert.equal((await h.post({ action: 'post', ...TRIP, ...POSTER })).body.error, 'code_rate');
+  assert.deepEqual(statuses, ['posted', 'posted', 'trip_limit', 'trip_limit', 'trip_limit', 'trip_limit']);
+  const flood = await h.post({ action: 'post', ...TRIP, ...POSTER });
+  assert.deepEqual([flood.status, flood.body.error], [429, 'rate_limited']);
+  assert.equal(h.outbox.filter(m => m.to === POSTER.email).length, 2, 'an inbox cannot be flooded by typing its address');
   h.advance(HOUR);
-  assert.equal((await h.post({ action: 'post', ...TRIP, ...POSTER })).body.status, 'verify');
+  assert.equal((await h.post({ action: 'post', ...TRIP, ...POSTER })).body.error, 'trip_limit');
 
   const g = createHarness();
-  for (let i = 0; i < LIMITS.codesPerNetworkPerHour; i++) {
+  for (let i = 0; i < LIMITS.startsPerNetworkPerHour; i++) {
     const result = await g.post({ action: 'post', ...TRIP, name: 'Sam', phone: '2125550100', email: `u${i}@columbia.edu` }, '198.51.100.9');
-    assert.equal(result.body.status, 'verify', `code ${i + 1}`);
+    assert.equal(result.body.status, 'posted', `post ${i + 1}`);
   }
-  assert.equal((await g.post({ action: 'post', ...TRIP, ...POSTER }, '198.51.100.9')).body.error, 'code_rate');
-  assert.equal((await g.post({ action: 'post', ...TRIP, ...POSTER }, '198.51.100.10')).body.status, 'verify', 'another network is unaffected');
+  assert.equal((await g.post({ action: 'post', ...TRIP, ...POSTER }, '198.51.100.9')).body.error, 'rate_limited');
+  assert.equal((await g.post({ action: 'post', ...TRIP, ...POSTER }, '198.51.100.10')).body.status, 'posted', 'another network is unaffected');
 });
 
-test('new codes pause at 80 emails in a day while acceptances still send, and resume the next day', async () => {
+test('new posts and requests pause at 80 emails in a day while acceptances still send, and resume the next day', async () => {
   const h = createHarness();
   const { trip, manage } = await h.postTrip();
   const { request } = await h.joinTrip(trip.id);
   const day = `mail:${new Date(h.clock.ms).toISOString().slice(0, 10)}`;
-  await h.redis.set(`test:rides:count:${day}`, String(LIMITS.dailyCodeEmailCap));
+  await h.redis.set(`test:rides:count:${day}`, String(LIMITS.dailyStartEmailCap));
 
   const blocked = await h.post({ action: 'post', ...TRIP, ...rider(1) }, '198.51.100.20');
   assert.equal(blocked.status, 429);
@@ -268,15 +266,19 @@ test('new codes pause at 80 emails in a day while acceptances still send, and re
   assert.match(String(second), /email_budget/);
 
   h.advance(24 * HOUR);
-  assert.equal((await h.post({ action: 'post', ...TRIP, ...rider(1) }, '198.51.100.20')).body.status, 'verify');
+  assert.equal((await h.post({ action: 'post', ...TRIP, ...rider(1) }, '198.51.100.20')).body.status, 'posted');
 });
 
-test('if the email cannot be sent, nothing is held and the person is told', async () => {
-  const h = createHarness({ mailOk: false });
-  const result = await h.post({ action: 'post', ...TRIP, ...POSTER });
-  assert.equal(result.status, 503);
-  assert.equal(result.body.error, 'email_failed');
-  assert.ok(!h.redis.keys().some(key => key.includes(':pending:')));
+test('if the email cannot be sent, nothing is posted or requested and the person is told', async () => {
+  const h = createHarness();
+  const { trip, manage } = await h.postTrip();
+  h.state.mailOk = false;
+  const result = await h.post({ action: 'post', ...TRIP, time: '12:00', ...RIDER });
+  assert.deepEqual([result.status, result.body.error], [503, 'email_failed']);
+  assert.equal((await h.list()).trips.length, 1, 'a trip nobody could manage is not listed');
+  const asked = await h.post({ action: 'join', tripId: trip.id, ...RIDER });
+  assert.deepEqual([asked.status, asked.body.error], [503, 'email_failed']);
+  assert.equal((await h.post({ action: 'manage', ...manage })).body.requests.length, 0);
 });
 
 test('an accepted rider still gets the contact on their page when the acceptance email fails', async () => {
@@ -334,6 +336,18 @@ test('airport-to-campus trips work the same way and list their terminal', async 
   assert.equal(trip.meet, 'Terminal B');
   assert.match(h.outbox[0].text, /9:15 PM from Newark to Columbia on Friday, December 18/);
   assert.equal((await h.joinTrip(trip.id)).status, 'requested');
+  assert.match(h.outbox.at(-2).text, /Meet at: Terminal B, Newark/);
+
+  assert.deepEqual((await h.post({ action: 'post', ...TRIP, direction: 'from_airport', time: '20:00', ...rider(1) })).body.fields, ['meet'], 'a terminal is required');
+  assert.deepEqual((await h.post({ action: 'post', ...TRIP, direction: 'from_airport', meet: 'Terminal 9', time: '20:00', ...rider(1) })).body.fields, ['meet']);
+});
+
+test('campus-to-airport trips have no meeting place', async () => {
+  const h = createHarness();
+  const { trip } = await h.postTrip({ meet: '116th and Broadway' });
+  assert.equal(trip.meet, '', 'anything sent for it is ignored');
+  assert.ok(!h.outbox[0].text.includes('Meet at'));
+  assert.ok(!('campusSpots' in (await h.list()).config));
 });
 
 test('bad input is refused with the fields that need fixing', async () => {

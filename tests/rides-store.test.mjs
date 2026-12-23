@@ -22,11 +22,9 @@ test('keeps every key under the rides prefix, with a separate namespace outside 
   await store.saveRequest(trip(), { id: 'req-one', createdAt: NOW }, NOW);
   await store.reserveSpot(trip(), NOW);
   await store.setIndex('abc', 't:trip-one', { depMs: 1, expMs: NOW + 1000 }, NOW);
-  await store.savePending({ id: 'pend-one', expMs: NOW + 600000 }, NOW);
-  await store.saveSession('tokenhash', 'abc', 60);
   await store.bump('mail:2026-12-14', 60);
   await store.markOnce('report:trip-one:net', 60);
-  assert.ok(redis.keys().length >= 8);
+  assert.ok(redis.keys().length >= 6);
   assert.ok(redis.keys().every(key => key.startsWith('lionhour:rides:v1:')), redis.keys().join('\n'));
 });
 
