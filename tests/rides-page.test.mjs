@@ -72,63 +72,93 @@ test('a poster and a rider can match from start to finish in a real browser', as
     return page;
   };
 
-  /* ── Poster posts a trip ── */
+  const privateLink = (to, kind) => [...harness.outbox].reverse().find(mail => mail.to === to && mail.text.includes(`#${kind}=`))
+    .text.match(new RegExp(`https://lionhour\\.test(/rides#${kind}=\\S+)`))[1];
+  const apiCalls = () => requested.filter(path => path === '/api/rides').length;
+
+  /* ── Poster posts a trip, one screen at a time ── */
   const poster = await newPage();
   await poster.goto(`${base}/rides`);
   await poster.getByRole('heading', { name: 'Share an Uber' }).waitFor();
   await poster.getByText('No trips to the airports yet.').waitFor();
   await poster.getByRole('button', { name: 'Post a trip' }).click();
-  await poster.getByRole('button', { name: 'Post trip' }).click();
+
+  // Screen 1: only direction and airport.
+  await poster.getByRole('list', { name: 'Step 1 of 3' }).waitFor();
+  assert.deepEqual(await poster.locator('form label, form .field > span').allInnerTexts().then(all => all.map(text => text.replace(/\s*\*$/, '').trim())), ['Direction', 'Airport']);
+  await poster.getByRole('button', { name: 'From the airport' }).click();
+  await poster.getByRole('button', { name: 'Newark' }).click();
+  await poster.getByRole('button', { name: 'Next' }).click();
+
+  // Screen 2 for an airport-to-campus trip asks for the terminal; going back keeps the choices.
+  await poster.getByRole('list', { name: 'Step 2 of 3' }).waitFor();
+  await poster.getByText('Newark to Columbia').waitFor();
+  assert.deepEqual(await poster.getByLabel('Terminal').locator('option').allInnerTexts(), ['Choose…', 'Terminal A', 'Terminal B', 'Terminal C']);
+  await poster.getByRole('button', { name: 'Back' }).click();
+  await poster.getByRole('list', { name: 'Step 1 of 3' }).waitFor();
+  assert.equal(await poster.getByRole('button', { name: 'Newark' }).getAttribute('aria-pressed'), 'true');
+  await poster.getByRole('button', { name: 'To the airport' }).click();
+  await poster.getByRole('button', { name: 'JFK' }).click();
+  await poster.getByRole('button', { name: 'Next' }).click();
+
+  // Screen 2 for a campus-to-airport trip: day, time, open spots, note. No meeting place.
+  await poster.getByText('Columbia to JFK').waitFor();
+  assert.deepEqual(await poster.locator('form label, form .field > span').allInnerTexts().then(all => all.map(text => text.replace(/\s*\*$/, '').trim())), ['Day', 'Leave campus at', 'Open spots', 'Note (optional)']);
+  for (const gone of ['Meet at', 'Terminal', 'Your bags', 'Flexible by']) assert.equal(await poster.getByLabel(gone).count(), 0, `no ${gone} field`);
+  await poster.getByRole('button', { name: 'Next' }).click();
   await poster.getByRole('alert').getByText('Fill in every field marked with a red asterisk.').waitFor();
 
-  assert.equal(await poster.getByLabel('Your bags').count(), 0, 'no bags field');
-  assert.equal(await poster.getByLabel('Flexible by').count(), 0, 'no flexibility field');
-
-  /* A day or time that has already passed is stopped in the form, before anything is sent. */
+  /* A day or time that has already passed is stopped on this screen. */
   const today = easternDate(Date.now());
-  const sentBefore = requested.filter(path => path === '/api/rides').length;
-  await poster.getByLabel('Meet at').selectOption('116th and Broadway');
-  await fillContact(poster, POSTER);
+  const sentBefore = apiCalls();
   await poster.getByLabel('Day').fill(addDays(today, -1));
   await poster.getByLabel('Leave campus at').fill('09:00');
   await poster.getByRole('alert').getByText('That day has already passed. Pick today or a later day.').waitFor();
   assert.equal(await poster.getByLabel('Day').getAttribute('aria-invalid'), 'true');
   assert.equal(await poster.getByLabel('Day').getAttribute('min'), today, 'the date picker starts at today');
-  await poster.getByRole('button', { name: 'Post trip' }).click();
+  await poster.getByRole('button', { name: 'Next' }).click();
   await poster.getByRole('alert').getByText('That day has already passed. Pick today or a later day.').waitFor();
   await poster.getByLabel('Day').fill(today);
   await poster.getByLabel('Leave campus at').fill('00:00');
   await poster.getByRole('alert').getByText('That time has already passed today. Pick a later time.').waitFor();
-  assert.equal(await poster.getByLabel('Leave campus at').getAttribute('aria-invalid'), 'true');
-  await poster.getByRole('button', { name: 'Post trip' }).click();
+  await poster.getByRole('button', { name: 'Next' }).click();
+  await poster.getByRole('list', { name: 'Step 2 of 3' }).waitFor();
   await poster.getByRole('alert').getByText('That time has already passed today. Pick a later time.').waitFor();
-  assert.equal(requested.filter(path => path === '/api/rides').length, sentBefore, 'nothing was sent for a past day or time');
-  assert.equal(await poster.getByRole('heading', { name: 'Post a trip' }).count(), 1, 'still on the form');
 
   await poster.getByLabel('Day').fill(tripDate);
   await poster.getByLabel('Leave campus at').fill('09:00');
   assert.equal(await poster.getByText('has already passed').count(), 0, 'the warning clears once the day is fine');
-  await poster.getByLabel('Meet at').selectOption('116th and Broadway');
   await poster.getByRole('group', { name: 'Open spots' }).getByRole('button', { name: '1' }).click();
   await poster.getByLabel('Note (optional)').fill('Terminal 4');
-  await fillContact(poster, { ...POSTER, email: 'pk1234@gmail.com' });
+  await poster.getByRole('button', { name: 'Next' }).click();
+
+  // Screen 3: name, email, phone. The email must end in columbia.edu or barnard.edu; there is no code.
+  await poster.getByRole('list', { name: 'Step 3 of 3' }).waitFor();
+  assert.deepEqual(await poster.locator('form label').allInnerTexts().then(all => all.map(text => text.replace(/\s*\*$/, '').trim())), ['First name', 'Columbia or Barnard email', 'Phone']);
+  await poster.getByText('9:00 AM · 1 open spot').waitFor();
   await poster.getByRole('button', { name: 'Post trip' }).click();
-  await poster.getByRole('alert').getByText('Use an email ending in columbia.edu or barnard.edu.').waitFor();
-  assert.equal(await poster.getByLabel('Day').inputValue(), tripDate, 'the form keeps what was typed');
+  await poster.getByRole('alert').getByText('Fill in every field marked with a red asterisk.').waitFor();
+  for (const wrong of ['pk1234@gmail.com', 'pk1234@columbia.edu.evil.com', 'pk1234@notcolumbia.edu']) {
+    await fillContact(poster, { ...POSTER, email: wrong });
+    await poster.getByRole('button', { name: 'Post trip' }).click();
+    await poster.getByRole('alert').getByText('Use an email ending in columbia.edu or barnard.edu.').waitFor();
+  }
+  assert.equal(apiCalls(), sentBefore, 'nothing was sent for a past time or a wrong address');
+  await poster.getByRole('button', { name: 'Back' }).click();
+  assert.equal(await poster.getByLabel('Day').inputValue(), tripDate, 'going back keeps what was typed');
+  await poster.getByRole('button', { name: 'Next' }).click();
 
   await poster.getByLabel('Columbia or Barnard email').fill(POSTER.email);
   await poster.getByRole('button', { name: 'Post trip' }).click();
-  await poster.getByRole('heading', { name: 'Check your email' }).waitFor();
-  await poster.getByLabel('Code').fill('12');
-  await poster.getByRole('button', { name: 'Confirm and post trip' }).click();
-  await poster.getByRole('alert').getByText('Enter all 6 digits from the email.').waitFor();
-  await poster.getByLabel('Code').fill(harness.lastCode(POSTER.email));
-  await poster.getByRole('button', { name: 'Confirm and post trip' }).click();
   await poster.getByText('Your trip is posted.').waitFor();
-  await poster.getByRole('heading', { name: 'Your trip to JFK' }).waitFor();
-  await poster.getByText('No requests yet.').waitFor();
+  await poster.getByText(`We emailed a private link to ${POSTER.email}.`).waitFor();
+  assert.equal(await poster.getByText('Check your email', { exact: true }).count(), 0, 'no code screen');
+  await poster.getByRole('heading', { name: '9:00 AM to JFK' }).waitFor();
+  await poster.getByText('Posted by you').waitFor();
+  assert.equal(await poster.getByRole('button', { name: 'See requests' }).count(), 0, 'the browser that posted holds no key to the trip');
+  assert.ok(!JSON.stringify(await poster.evaluate(() => ({ ...localStorage }))).includes('token'), 'and stores none');
 
-  /* ── Rider browses and asks to join ── */
+  /* ── Rider browses and asks to join, with no code ── */
   const rider = await newPage();
   await rider.goto(`${base}/rides`);
   await rider.getByRole('heading', { name: '9:00 AM to JFK' }).waitFor();
@@ -136,32 +166,37 @@ test('a poster and a rider can match from start to finish in a real browser', as
   assert.ok(!listText.includes(POSTER.email) && !listText.includes(POSTER.phone), 'the list shows no contact details');
   assert.match(listText, /Posted by Priya/);
   assert.match(listText, /1 spot left/);
+  assert.ok(!/Meet at/.test(listText), 'a campus-to-airport trip lists no meeting place');
 
   await rider.getByRole('button', { name: /Ask to join Priya/ }).click();
   await rider.getByRole('heading', { name: "Ask to join Priya's ride" }).waitFor();
-  assert.match(await rider.locator('.chosen').innerText(), /Columbia to\s+JFK[\s\S]*9:00 AM[\s\S]*116th and Broadway[\s\S]*Terminal 4/);
+  assert.match(await rider.locator('.chosen').innerText(), /Columbia to\s+JFK[\s\S]*9:00 AM[\s\S]*Terminal 4/);
+  await fillContact(rider, { ...RIDER, email: 'mr5678@nyu.edu' });
+  await rider.getByRole('button', { name: "Ask to join Priya's ride" }).click();
+  await rider.getByRole('alert').getByText('Use an email ending in columbia.edu or barnard.edu.').waitFor();
   await fillContact(rider, RIDER);
   await rider.getByLabel('Note to Priya (optional)').fill('Carry-on only');
   await rider.getByRole('button', { name: "Ask to join Priya's ride" }).click();
-  await rider.getByRole('heading', { name: 'Check your email' }).waitFor();
-  await rider.getByLabel('Code').fill(harness.lastCode(RIDER.email));
-  await rider.getByRole('button', { name: 'Confirm and ask to join' }).click();
   await rider.getByText('Request sent.').waitFor();
   await rider.locator('.badge', { hasText: 'Requested' }).waitFor();
+  assert.equal(await rider.getByRole('button', { name: 'See request' }).count(), 0, 'the rider gets their link by email, not in the browser');
 
-  /* ── Poster comes back later, sees the rider's details, accepts ── */
-  await poster.goto(`${base}/rides`);
-  await poster.getByText('Posted by you').waitFor();
-  await poster.getByRole('button', { name: 'See requests' }).first().click();
+  /* ── Poster opens the emailed link, sees the rider's details, accepts ── */
+  await poster.goto(`${base}${privateLink(POSTER.email, 'manage')}`);
+  await poster.getByRole('heading', { name: 'Your trip to JFK' }).waitFor();
   await poster.getByRole('link', { name: RIDER.email }).waitFor();
   await poster.getByRole('link', { name: RIDER.phone }).waitFor();
   await poster.getByText('Carry-on only').waitFor();
   await poster.getByRole('button', { name: 'Accept' }).click();
   await poster.getByText('Maya now has your contact details too.').waitFor();
   await poster.getByText('Car is full').waitFor();
+  // Having opened the link once, this browser can get back to the trip from the list.
+  await poster.goto(`${base}/rides`);
+  await poster.getByRole('button', { name: 'See requests' }).first().waitFor();
 
-  /* ── Rider sees the poster's details only now, then withdraws ── */
-  await rider.getByRole('button', { name: 'See request' }).first().click();
+  /* ── Rider opens their emailed link, sees the poster's details only now, then withdraws ── */
+  assert.ok(harness.outbox.at(-1).to === RIDER.email && harness.outbox.at(-1).text.includes(POSTER.phone), 'the acceptance email carries the contact');
+  await rider.goto(`${base}${privateLink(RIDER.email, 'request')}`);
   await rider.getByText("You're in.").waitFor();
   await rider.getByRole('link', { name: POSTER.email }).waitFor();
   await rider.getByRole('link', { name: POSTER.phone }).waitFor();
@@ -171,9 +206,8 @@ test('a poster and a rider can match from start to finish in a real browser', as
   assert.equal(await rider.getByRole('link', { name: POSTER.email }).count(), 0);
 
   /* ── The emailed private link opens the same page on a new device and hides its secret ── */
-  const emailed = harness.outbox.find(mail => mail.to === POSTER.email).text.match(/https:\/\/lionhour\.test(\/rides#manage=\S+)/)[1];
   const laptop = await newPage();
-  await laptop.goto(`${base}${emailed}`);
+  await laptop.goto(`${base}${privateLink(POSTER.email, 'manage')}`);
   await laptop.getByRole('heading', { name: 'Your trip to JFK' }).waitFor();
   await laptop.getByText('Withdrew their request').waitFor();
   assert.equal(new URL(laptop.url()).hash, '', 'the private link is removed from the address bar');

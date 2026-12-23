@@ -7,7 +7,7 @@ export const START = Date.parse('2026-12-14T15:00:00Z');
 
 export const TRIP = Object.freeze({
   direction: 'to_airport', airport: 'JFK', date: '2026-12-18', time: '09:00',
-  meet: '116th and Broadway', spots: 2, note: 'Terminal 4',
+  spots: 2, note: 'Terminal 4',
 });
 export const POSTER = Object.freeze({ name: 'Priya', email: 'pk1234@columbia.edu', phone: '212-555-0101' });
 export const RIDER = Object.freeze({ name: 'Maya', email: 'mr5678@barnard.edu', phone: '(646) 555-0102' });
@@ -39,34 +39,31 @@ export function createHarness({ enabled = true, mailOk = true, startMs = START }
   });
 
   const post = (body, ip = '203.0.113.7') => service.handle({ method: 'POST', body, ip });
-  const lastCode = (to) => {
-    const mail = [...outbox].reverse().find(m => m.to === to && /^\d{6} is your/.test(m.subject));
-    return mail?.subject.slice(0, 6);
+  /** The private link in the newest email to an address: the only place one ever appears. */
+  const linkFrom = (to, kind) => {
+    const mail = [...outbox].reverse().find(m => m.to === to && m.text.includes(`#${kind}=`));
+    return mail ? mail.text.match(new RegExp(`#${kind}=([A-Za-z0-9_.-]+)`))[1].split('.') : null;
   };
 
   return {
-    clock, redis, outbox, alerts, state, service, post, lastCode,
+    clock, redis, outbox, alerts, state, service, post, linkFrom,
     list: async () => (await service.handle({ method: 'GET' })).body,
     advance(ms) { clock.ms += ms; },
 
-    /** Posts a trip and confirms the emailed code. Returns { manage, session, trip }. */
-    async postTrip(trip = {}, poster = POSTER, session) {
-      const started = await post({ action: 'post', ...TRIP, ...trip, ...poster, session });
-      if (started.body.status === 'posted') return started.body;
-      if (started.body.status !== 'verify') throw new Error(`post failed: ${JSON.stringify(started.body)}`);
-      const done = await post({ action: 'verify', pendingId: started.body.pendingId, code: lastCode(poster.email) });
-      if (done.body.status !== 'posted') throw new Error(`verify failed: ${JSON.stringify(done.body)}`);
-      return done.body;
+    /** Posts a trip, then reads the manage link out of the poster's email. Returns { trip, manage }. */
+    async postTrip(trip = {}, poster = POSTER) {
+      const done = await post({ action: 'post', ...TRIP, ...trip, ...poster });
+      if (done.body.status !== 'posted') throw new Error(`post failed: ${JSON.stringify(done.body)}`);
+      const [tripId, token] = linkFrom(poster.email, 'manage');
+      return { ...done.body, manage: { tripId, token } };
     },
 
-    /** Asks to join and confirms the emailed code. Returns { request, session }. */
+    /** Asks to join, then reads the request link out of the rider's email. Returns { status, request }. */
     async joinTrip(tripId, rider = RIDER, extra = {}) {
-      const started = await post({ action: 'join', tripId, ...rider, ...extra });
-      if (started.body.status === 'requested') return started.body;
-      if (started.body.status !== 'verify') throw new Error(`join failed: ${JSON.stringify(started.body)}`);
-      const done = await post({ action: 'verify', pendingId: started.body.pendingId, code: lastCode(rider.email) });
-      if (done.body.status !== 'requested') throw new Error(`verify failed: ${JSON.stringify(done.body)}`);
-      return done.body;
+      const done = await post({ action: 'join', tripId, ...rider, ...extra });
+      if (done.body.status !== 'requested') throw new Error(`join failed: ${JSON.stringify(done.body)}`);
+      const [linkTrip, requestId, token] = linkFrom(rider.email, 'request');
+      return { ...done.body, request: { tripId: linkTrip, requestId, token } };
     },
   };
 }

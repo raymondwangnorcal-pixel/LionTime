@@ -2068,3 +2068,17 @@
 - Supersedes: DEC-0107 in part — trips no longer carry bags or flexibility.
 - Evidence: The user's 2026-12-22 requests "Make it impossible to list a time or date that has already passed" and "Remove the your bags and flexible by".
 - Privacy waivers: none
+
+## DEC-0110 — Rides: no email codes, a three-screen post form, no campus meeting spot
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: (1) Posting or asking to join no longer needs a one-time code. Rides checks only that the address ends in `columbia.edu` or `barnard.edu`, school subdomains included; a trip or request goes live at once. The 30-day confirmed browser is gone with the codes. (2) Because nothing proves an address belongs to whoever typed it, the manage link and the request link are sent only by email and are never returned to the browser that submitted the form. If that email cannot be sent, nothing is posted or requested. (3) Each email and each network is limited to six and 30 posts or requests an hour. Typing the poster's own address, or one that already asked, is answered like any other request and does nothing. (4) "Post a trip" is three screens: direction and airport; day, time, open spots and note; then name, email and phone. (5) Campus-to-airport trips have no "Meet at"; airport-to-campus trips keep the terminal picker on the second screen.
+- Rationale: In the owner's first live test the code email reached Columbia's mail servers at once but arrived in the inbox slowly, and he asked for the code to go. He chose to keep contact details flowing only to real inboxes, to keep school subdomains, and to keep the terminal for arrivals. The page and the privacy policy no longer say that everyone has confirmed an email.
+- Scope: `lib/rides-rules.js`, `lib/rides-service.js`, `lib/rides-store.js`, `lib/rides-email.js`, `assets/rides.js`, `rides.html`, `privacy.html`, `docs/rides-operations.md`, `tests/rides-*.test.mjs`, `tests/helpers/rides-harness.mjs`.
+- Implementation: pending
+- Recorded against HEAD: `9c28e0c87cf13e0008c0b1605bb4f6ab788cc69c`
+- Supersedes: DEC-0107 in part — email verification, the confirmed browser, and the fixed campus meeting spots.
+- Evidence: The user's 2026-12-22 request and his four answers (emailed link only; school subdomains; keep the terminal picker; merge when tests pass). Resend's log showing both code emails "delivered" while he reported them slow to arrive.
+- Privacy waivers: none

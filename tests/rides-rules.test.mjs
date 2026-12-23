@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  AIRPORTS, CAMPUS_SPOTS, easternToUtcMs, easternDate, normalizeEmail, normalizeNote, normalizePhone,
+  AIRPORTS, easternToUtcMs, easternDate, normalizeEmail, normalizeNote, normalizePhone,
   normalizeName, tripExpiryMs, validateTrip,
 } from '../lib/rides-rules.js';
 
 const NOW = Date.parse('2026-12-14T15:00:00Z');
 const trip = (overrides = {}) => ({
   direction: 'to_airport', airport: 'JFK', date: '2026-12-18', time: '09:00',
-  meet: '116th and Broadway', spots: 2, note: '', ...overrides,
+  spots: 2, note: '', ...overrides,
 });
 
 test('accepts Columbia and Barnard addresses, including school subdomains', () => {
@@ -74,7 +74,6 @@ test('an airport-to-campus trip must name a terminal at that airport', () => {
   assert.deepEqual(validateTrip(trip({ direction: 'from_airport', meet: '116th and Broadway' }), NOW).fields, ['meet']);
   assert.deepEqual(validateTrip(trip({ direction: 'from_airport', airport: 'LGA', meet: 'Terminal 6' }), NOW).fields, ['meet']);
   assert.ok(!AIRPORTS.JFK.terminals.includes('Terminal 7'), 'JFK Terminal 7 closed in December 2026');
-  assert.equal(CAMPUS_SPOTS.length, 3);
 });
 
 test('rejects past trips, trips too far ahead, and made-up choices', () => {
@@ -96,5 +95,7 @@ test('rejects past trips, trips too far ahead, and made-up choices', () => {
   const kept = validateTrip(trip({ bags: '1 suitcase', flex: '15 minutes' }), NOW);
   assert.equal(kept.ok, true);
   assert.ok(!('bags' in kept.trip) && !('flex' in kept.trip), 'bags and flexibility are no longer part of a trip');
-  assert.deepEqual(validateTrip(trip({ meet: 'my dorm room' }), NOW).fields, ['meet']);
+  const leaving = validateTrip(trip({ meet: 'my dorm room' }), NOW);
+  assert.deepEqual([leaving.ok, leaving.trip.meet], [true, ''], 'campus-to-airport trips have no meeting place');
+  assert.deepEqual(validateTrip(trip({ direction: 'from_airport' }), NOW).fields, ['meet'], 'airport-to-campus trips need a terminal');
 });

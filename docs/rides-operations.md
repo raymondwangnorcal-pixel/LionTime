@@ -10,8 +10,8 @@ menus and vote code: its own page, one API function, its own storage prefix.
 | --- | --- |
 | `rides.html`, `assets/rides.js` | The page. No Google Analytics. |
 | `api/rides.js` | The one Vercel function. Reads the settings below. |
-| `lib/rides-rules.js` | Fixed choices (airports, terminals, meeting spots), limits, input checks. |
-| `lib/rides-service.js` | Posting, codes, joining, accepting, withdrawing, cancelling, reports. |
+| `lib/rides-rules.js` | Fixed choices (airports, terminals), limits, input checks. |
+| `lib/rides-service.js` | Posting, joining, accepting, withdrawing, cancelling, reports. |
 | `lib/rides-store.js` | Upstash keys under `lionhour:rides:v1`. Preview builds use `lionhour:rides:v1:preview`. |
 | `lib/rides-email.js` | Email wording, the Resend call, and the Telegram report alert. |
 
@@ -38,9 +38,11 @@ posters can still open their trips, accept, decline and cancel.
 
 ## Staying inside the free plans
 
-- **Resend, 100 emails a day.** A first-time match is four emails. The service
-  counts what it sends each UTC day: new codes pause at 80, everything pauses at
-  100. The page tells the person to try again after the evening reset.
+- **Resend, 100 emails a day.** A match is four emails: the poster's private
+  link, the rider's private link, the alert to the poster, and the acceptance.
+  The service counts what it sends each UTC day: new posts and requests pause
+  at 80, everything pauses at 100. The page tells the person to try again
+  after the evening reset.
 - **Upstash, 500,000 commands a month.** The public list is one command and is
   cached at Vercel's edge for 30 seconds. A post or a request is roughly 10 to 15.
 - **Vercel.** One function. Nothing scheduled.
@@ -53,8 +55,6 @@ posters can still open their trips, accept, decline and cancel.
 | `requests:<tripId>` | Riders' names, emails, phones, notes | Same as the trip |
 | `taken:<tripId>` | Spots taken | Same as the trip |
 | `public` | Public cards only, no contact details | Each card when its trip leaves |
-| `pending:<id>` | A post or request waiting for its code | 10 minutes |
-| `session:<hash>` | Scrambled email for a confirmed browser | 30 days |
 | `email:<hash>` | Which trips and requests an email has, for the limits | About two months after the last trip |
 | `count:*`, `mark:*` | Rate limits, the daily email count, report marks | One hour to two days |
 
@@ -68,9 +68,28 @@ poster sees that it was hidden.
 ## Limits
 
 Two upcoming trips and five open requests per email, one request per trip per
-email, three codes per email and 30 per network each hour, five wrong tries per
-code, trips up to 60 days ahead. All of them are in `LIMITS` in
-`lib/rides-rules.js`.
+email, six posts or requests per email and 30 per network each hour, trips up
+to 60 days ahead. All of them are in `LIMITS` in `lib/rides-rules.js`.
+
+## No email codes
+
+Since DEC-0110 nobody confirms their email with a code. Rides checks only that
+the address ends in `columbia.edu` or `barnard.edu` (school subdomains count).
+Anyone can type such an address, so two rules carry the weight the code used to:
+
+- **Private links are only emailed.** The reply to a post or a request never
+  contains the manage or request link, and the page stores none until one has
+  been opened from an email. Riders' contact details therefore only reach
+  someone who can read the poster's inbox, and the poster's only reach someone
+  who can read the rider's.
+- **The hourly limits above** stop one person filling the list or someone
+  else's inbox. A post or request for an address that owns the trip, or has
+  already asked, is answered like any other and does nothing, so typing an
+  address never reveals whose trip it is.
+
+What this does not stop: a trip posted under an address the poster cannot
+read. It is listed, nobody can manage it, and it leaves the list when it
+departs. The real owner of the address gets the email and can cancel it.
 
 ## Launch steps
 
