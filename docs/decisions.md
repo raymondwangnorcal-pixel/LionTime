@@ -2152,3 +2152,17 @@
 - Supersedes: none
 - Evidence: The user's 2026-12-22 screenshot of the section and request.
 - Privacy waivers: none
+
+## DEC-0116 — Rides: its own link preview image
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: `/rides` declares its own Open Graph and Twitter card tags, pointing at `assets/lionhour-rides-preview.png` (1200 by 630): the LionHour mascot and wordmark, "Share an Uber to the airport", the three airports, and a sample trip list. The home page keeps its existing image. The sample names and times in the image are invented.
+- Rationale: The owner asked for a preview image for the Rides page alone, for when its link is pasted into a message. The page had no preview tags, so apps showed a bare link.
+- Scope: `rides.html` (head), `assets/lionhour-rides-preview.png`, `tests/social-preview.test.mjs`.
+- Implementation: pending
+- Recorded against HEAD: `006a22cd87a9c9bcc3446d2751291f49798ba9b5`
+- Supersedes: none
+- Evidence: The user's 2026-12-22 request "Add a preview image just for the rides page when I paste the link".
+- Privacy waivers: none
