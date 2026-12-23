@@ -18,6 +18,12 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const BACK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 8H3M7.5 3.5L3 8l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
   const STAR = ' <span class="req" aria-hidden="true">*</span>';
+  const NEXT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M8.5 3.5L13 8l-4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  const TICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  /* A plane seen from above, tilted up for leaving and down for arriving. */
+  const plane = degrees => `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${degrees}deg)"><path fill="currentColor" d="M3 12c0-.83.67-1.5 1.5-1.5h4.9L6.6 4h2.3l5 6.5h4.4c1.5 0 2.7.67 2.7 1.5s-1.2 1.5-2.7 1.5h-4.4l-5 6.5H6.6l2.8-6.5H4.5C3.67 13.5 3 12.83 3 12z"></path></svg>`;
+  /* What people call each airport, shown under its code. */
+  const AIRPORT_NAMES = { JFK: 'Kennedy', LGA: 'LaGuardia', EWR: 'Newark' };
 
   function time12(time) {
     const [h, m] = time.split(':').map(Number);
@@ -300,19 +306,29 @@
     const head = `${back}
       <div>
         <h1 tabindex="-1">Post a trip</h1>
-        <ol class="steps" aria-label="Step ${step} of 3">${STEPS.map((label, i) => `<li${i + 1 === step ? ' aria-current="step"' : ''}${i + 1 < step ? ' class="done"' : ''}><span>${i + 1}</span>${esc(label)}</li>`).join('')}</ol>
+        <ol class="steps" aria-label="Step ${step} of 3">${STEPS.map((label, i) => `<li${i + 1 === step ? ' aria-current="step"' : ''}${i + 1 < step ? ' class="done"' : ''}><span>${i + 1 < step ? TICK : i + 1}</span>${esc(label)}</li>`).join('')}</ol>
       </div>`;
+    const choice = (name, value, inner) => `<button type="button" class="choice" data-pick="form.${name}" data-value="${esc(value)}" aria-pressed="${String(form[name]) === String(value)}">${inner}<span class="tick">${TICK}</span></button>`;
     const route = `${fromAirport ? `${esc(airportName(form.airport))} to Columbia` : `Columbia to ${esc(airportName(form.airport))}`}`;
 
     if (step === 1) {
       return `<form class="stack" data-form="post" novalidate>
         ${head}
         <section class="card">
-          <div class="field"><span>Direction${STAR}</span>${pills('Direction', 'form.direction', [{ value: 'to_airport', label: 'To the airport' }, { value: 'from_airport', label: 'From the airport' }], form.direction, true)}</div>
-          <div class="field"><span>Airport${STAR}</span>${pills('Airport', 'form.airport', Object.entries(config.airports).map(([id, a]) => ({ value: id, label: a.name })), form.airport, true)}</div>
-          <p class="muted"><span class="req">*</span> Required</p>
+          <div class="field"><span>Direction${STAR}</span>
+            <div class="choices two-up" role="group" aria-label="Direction">
+              ${choice('direction', 'to_airport', `<span class="icon">${plane(-35)}</span><strong>To the airport</strong><small>Leaving campus</small>`)}
+              ${choice('direction', 'from_airport', `<span class="icon">${plane(35)}</span><strong>From the airport</strong><small>Heading back to campus</small>`)}
+            </div>
+          </div>
+          <div class="field"><span>Airport${STAR}</span>
+            <div class="choices three-up" role="group" aria-label="Airport">
+              ${Object.entries(config.airports).map(([id, a]) => choice('airport', id, `<span class="iata">${esc(id)}</span><small>${esc(AIRPORT_NAMES[id] || a.name)}</small>`)).join('')}
+            </div>
+          </div>
+          <p class="muted legend"><span class="req">*</span> Required</p>
         </section>
-        <button type="submit" class="btn big">Next</button>
+        <div class="form-foot"><button type="submit" class="btn big">Next${NEXT}</button></div>
       </form>`;
     }
 
@@ -334,11 +350,11 @@
           <p class="error" role="alert" data-when-problem ${found ? '' : 'hidden'}>${found ? esc(found.message) : ''}</p>
           ${terminal}
           <div class="field"><span>Open spots${STAR}</span>${pills('Open spots', 'form.spots', Array.from({ length: config.maxSpots }, (_, i) => ({ value: i + 1, label: String(i + 1) })), form.spots, true)}</div>
-          ${field('form', 'note', 'Note (optional)', `type="text" maxlength="${config.noteLength}" placeholder="${fromAirport ? 'Flight lands at, where you\'ll wait' : 'Where to meet, bags, anything riders should know'}"`, false)}
+          ${field('form', 'note', 'Note (optional)', `type="text" maxlength="${config.noteLength}" placeholder="${fromAirport ? 'Flight lands at, where you\'ll wait' : 'Where to meet, your bags'}"`, false)}
           <p class="muted"><span class="req">*</span> Required. All times are Eastern.</p>
         </section>
         ${errorLine()}
-        <button type="submit" class="btn big">Next</button>
+        <div class="form-foot"><button type="submit" class="btn big">Next${NEXT}</button></div>
       </form>`;
     }
 
@@ -351,7 +367,7 @@
         <p class="muted">We'll email you a private link. It's the only way to see who asks to join and to accept them, so use an address you can open.</p>
       </section>
       ${errorLine()}
-      <button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>Post trip</button>
+      <div class="form-foot"><button type="submit" class="btn big" ${state.busy ? 'disabled' : ''}>Post trip</button></div>
     </form>`;
   }
 

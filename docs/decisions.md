@@ -2096,3 +2096,17 @@
 - Supersedes: DEC-0110 in part — the posting browser now holds one key, limited to cancelling.
 - Evidence: The user's 2026-12-22 request "Make it so I can also directly cancel a trip from the rides page if it is mine".
 - Privacy waivers: none
+
+## DEC-0112 — Rides: refined look for Post a trip
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: On "Post a trip", a picked option is tinted, outlined and ticked instead of filled solid blue, so the only solid blue control is the button that moves forward. Direction is two tiles with a plane icon and a line saying which way; Airport is three tiles showing the code with the name beneath. The steps are numbered dots joined by a line, ticked once done. "Next" carries an arrow and, on wide screens, sits at the right at its natural width instead of spanning the page. "Open spots" uses the same picked style. Nothing about what is asked or stored changes.
+- Rationale: The owner asked for the first screen's appearance to be refined. Two selected options and the Next button were three equally heavy blue blocks, so nothing read as the main action, and the step bar sat apart from its labels.
+- Scope: `rides.html` (styles), `assets/rides.js` (`viewPost`).
+- Implementation: pending
+- Recorded against HEAD: `c1911c45bc4b931bb75f021289151f44dc694d62`
+- Supersedes: none
+- Evidence: The user's 2026-12-22 screenshot of the first screen and request "Refine the appearance of this".
+- Privacy waivers: none
