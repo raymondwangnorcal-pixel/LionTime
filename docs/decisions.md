@@ -2110,3 +2110,17 @@
 - Supersedes: none
 - Evidence: The user's 2026-12-22 screenshot of the first screen and request "Refine the appearance of this".
 - Privacy waivers: none
+
+## DEC-0113 — Rides: nothing preselected on Post a trip, and a Back button beside Next
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: The first screen of "Post a trip" opens with no direction and no airport picked (it used to open on "To the airport" and JFK). Next waits until both are chosen and says which is missing; a new post after a finished one starts empty again. Every screen has a Back button at the bottom, opposite Next or Post trip: on the first screen it returns to the list, on the others to the previous screen. The Back arrow at the top stays.
+- Rationale: The owner asked for both. A preselected airport is easy to post by mistake, and a wrong airport makes a trip useless to the people who join it.
+- Scope: `assets/rides.js` (`viewPost`, `submitPost`, the pick handler), `rides.html` (styles), `tests/rides-page.test.mjs`.
+- Implementation: pending
+- Recorded against HEAD: `4d1d04777908f6006c60310a0e39425ec8ed827c`
+- Supersedes: none
+- Evidence: The user's 2026-12-22 requests "Have it not be autoselected" and "Also add a back button at the bottom to mirror the next button".
+- Privacy waivers: none

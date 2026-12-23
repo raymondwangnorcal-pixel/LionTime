@@ -86,15 +86,30 @@ test('a poster and a rider can match from start to finish in a real browser', as
   // Screen 1: only direction and airport.
   await poster.getByRole('list', { name: 'Step 1 of 3' }).waitFor();
   assert.deepEqual(await poster.locator('form label, form .field > span').allInnerTexts().then(all => all.map(text => text.replace(/\s*\*$/, '').trim())), ['Direction', 'Airport']);
+  // Back sits opposite Next. On the first screen it returns to the list.
+  assert.deepEqual(await poster.locator('.form-foot button').allInnerTexts(), ['Back', 'Next']);
+  await poster.locator('.form-foot').getByRole('button', { name: 'Back' }).click();
+  await poster.getByRole('heading', { name: 'Share an Uber' }).waitFor();
+  await poster.getByRole('button', { name: 'Post a trip' }).click();
+  await poster.getByRole('list', { name: 'Step 1 of 3' }).waitFor();
+
+  // Nothing is picked for the person, and Next waits until both are chosen.
+  assert.equal(await poster.locator('.choice[aria-pressed="true"]').count(), 0, 'no direction or airport is preselected');
+  await poster.getByRole('button', { name: 'Next' }).click();
+  await poster.getByRole('alert').getByText('Choose a direction and an airport.').waitFor();
   await poster.getByRole('button', { name: 'From the airport' }).click();
+  await poster.getByRole('alert').getByText('Choose an airport.').waitFor();
+  await poster.getByRole('button', { name: 'Next' }).click();
+  await poster.getByRole('list', { name: 'Step 1 of 3' }).waitFor();
   await poster.getByRole('button', { name: 'Newark' }).click();
+  assert.equal(await poster.getByRole('alert').count(), 0, 'the reminder clears once both are chosen');
   await poster.getByRole('button', { name: 'Next' }).click();
 
   // Screen 2 for an airport-to-campus trip asks for the terminal; going back keeps the choices.
   await poster.getByRole('list', { name: 'Step 2 of 3' }).waitFor();
   await poster.getByText('Newark to Columbia').waitFor();
   assert.deepEqual(await poster.getByLabel('Terminal').locator('option').allInnerTexts(), ['Choose…', 'Terminal A', 'Terminal B', 'Terminal C']);
-  await poster.getByRole('button', { name: 'Back' }).click();
+  await poster.getByRole('button', { name: 'Back' }).first().click(); // the arrow at the top
   await poster.getByRole('list', { name: 'Step 1 of 3' }).waitFor();
   assert.equal(await poster.getByRole('button', { name: 'Newark' }).getAttribute('aria-pressed'), 'true');
   await poster.getByRole('button', { name: 'To the airport' }).click();
@@ -135,6 +150,7 @@ test('a poster and a rider can match from start to finish in a real browser', as
   // Screen 3: name, email, phone. The email must end in columbia.edu or barnard.edu; there is no code.
   await poster.getByRole('list', { name: 'Step 3 of 3' }).waitFor();
   assert.deepEqual(await poster.locator('form label').allInnerTexts().then(all => all.map(text => text.replace(/\s*\*$/, '').trim())), ['First name', 'Columbia or Barnard email', 'Phone']);
+  assert.deepEqual(await poster.locator('.form-foot button').allInnerTexts(), ['Back', 'Post trip']);
   await poster.getByText('9:00 AM · 1 open spot').waitFor();
   await poster.getByRole('button', { name: 'Post trip' }).click();
   await poster.getByRole('alert').getByText('Fill in every field marked with a red asterisk.').waitFor();
@@ -144,7 +160,7 @@ test('a poster and a rider can match from start to finish in a real browser', as
     await poster.getByRole('alert').getByText('Use an email ending in columbia.edu or barnard.edu.').waitFor();
   }
   assert.equal(apiCalls(), sentBefore, 'nothing was sent for a past time or a wrong address');
-  await poster.getByRole('button', { name: 'Back' }).click();
+  await poster.locator('.form-foot').getByRole('button', { name: 'Back' }).click(); // the button beside Post trip
   assert.equal(await poster.getByLabel('Day').inputValue(), tripDate, 'going back keeps what was typed');
   await poster.getByRole('button', { name: 'Next' }).click();
 
@@ -240,6 +256,9 @@ test('a poster can cancel their own trip straight from the Rides page', async (t
 
   const postTrip = async (time) => {
     await page.getByRole('button', { name: 'Post a trip' }).click();
+    assert.equal(await page.locator('.choice[aria-pressed="true"]').count(), 0, 'each new post starts with nothing picked');
+    await page.getByRole('button', { name: 'To the airport' }).click();
+    await page.getByRole('button', { name: 'JFK' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByLabel('Day').fill(tripDate);
     await page.getByLabel('Leave campus at').fill(time);
