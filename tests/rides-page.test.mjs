@@ -81,12 +81,35 @@ test('a poster and a rider can match from start to finish in a real browser', as
   await poster.getByRole('button', { name: 'Post trip' }).click();
   await poster.getByRole('alert').getByText('Fill in every field marked with a red asterisk.').waitFor();
 
+  assert.equal(await poster.getByLabel('Your bags').count(), 0, 'no bags field');
+  assert.equal(await poster.getByLabel('Flexible by').count(), 0, 'no flexibility field');
+
+  /* A day or time that has already passed is stopped in the form, before anything is sent. */
+  const today = easternDate(Date.now());
+  const sentBefore = requested.filter(path => path === '/api/rides').length;
+  await poster.getByLabel('Meet at').selectOption('116th and Broadway');
+  await fillContact(poster, POSTER);
+  await poster.getByLabel('Day').fill(addDays(today, -1));
+  await poster.getByLabel('Leave campus at').fill('09:00');
+  await poster.getByRole('alert').getByText('That day has already passed. Pick today or a later day.').waitFor();
+  assert.equal(await poster.getByLabel('Day').getAttribute('aria-invalid'), 'true');
+  assert.equal(await poster.getByLabel('Day').getAttribute('min'), today, 'the date picker starts at today');
+  await poster.getByRole('button', { name: 'Post trip' }).click();
+  await poster.getByRole('alert').getByText('That day has already passed. Pick today or a later day.').waitFor();
+  await poster.getByLabel('Day').fill(today);
+  await poster.getByLabel('Leave campus at').fill('00:00');
+  await poster.getByRole('alert').getByText('That time has already passed today. Pick a later time.').waitFor();
+  assert.equal(await poster.getByLabel('Leave campus at').getAttribute('aria-invalid'), 'true');
+  await poster.getByRole('button', { name: 'Post trip' }).click();
+  await poster.getByRole('alert').getByText('That time has already passed today. Pick a later time.').waitFor();
+  assert.equal(requested.filter(path => path === '/api/rides').length, sentBefore, 'nothing was sent for a past day or time');
+  assert.equal(await poster.getByRole('heading', { name: 'Post a trip' }).count(), 1, 'still on the form');
+
   await poster.getByLabel('Day').fill(tripDate);
   await poster.getByLabel('Leave campus at').fill('09:00');
+  assert.equal(await poster.getByText('has already passed').count(), 0, 'the warning clears once the day is fine');
   await poster.getByLabel('Meet at').selectOption('116th and Broadway');
   await poster.getByRole('group', { name: 'Open spots' }).getByRole('button', { name: '1' }).click();
-  await poster.getByLabel('Your bags').selectOption('1 suitcase');
-  await poster.getByLabel('Flexible by').selectOption('15 minutes');
   await poster.getByLabel('Note (optional)').fill('Terminal 4');
   await fillContact(poster, { ...POSTER, email: 'pk1234@gmail.com' });
   await poster.getByRole('button', { name: 'Post trip' }).click();
