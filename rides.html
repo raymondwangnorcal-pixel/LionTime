@@ -84,6 +84,8 @@
   .trip-top, .trip-bottom { display: flex; justify-content: space-between; gap: 12px; }
   .trip-top { align-items: center; }
   .trip-bottom { align-items: flex-end; margin-top: 6px; }
+  .trip-actions { display: flex; flex-direction: column; gap: 6px; }
+  .mine-item .btn, .trip-bottom .btn { flex: none; white-space: nowrap; }
   .trip h3 { font-size: 18px; line-height: 1.3; }
   .trip p { font-size: 14.5px; line-height: 1.55; color: #3f475a; }
   .trip .btn { flex: none; padding: 0 16px; }
@@ -109,17 +111,43 @@
   label, .field { display: flex; flex-direction: column; gap: 5px; font-weight: 600; min-width: 0; }
   input, select { min-height: 44px; width: 100%; border: 1px solid var(--field); border-radius: 8px; padding: 0 12px; font-weight: 400; font-size: 16px; background: #fff; }
   input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--bad-ink); border-width: 2px; }
-  .code { min-height: 52px; font-weight: 600; font-size: 24px; letter-spacing: 6px; }
   .req { color: var(--bad-ink); }
   .two { display: flex; gap: 10px; }
   .two > * { flex: 1; }
   .error { font-weight: 600; color: var(--bad-ink); }
-  .steps { display: flex; gap: 6px; list-style: none; margin: 10px 0 0; padding: 0; }
-  .steps li { flex: 1 1 0; display: flex; align-items: center; gap: 7px; padding-top: 8px; border-top: 3px solid var(--hairline); font-size: 13px; font-weight: 600; color: var(--text-secondary); min-width: 0; }
-  .steps li span { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--quiet-bg); color: var(--quiet-ink); font-size: 12px; }
-  .steps li.done { border-top-color: var(--columbia-pale); }
-  .steps li[aria-current="step"] { border-top-color: var(--columbia-blue); color: var(--text); }
-  .steps li[aria-current="step"] span { background: var(--columbia-blue); color: #fff; }
+  /* Steps: numbered dots joined by a line. Done steps fill in, the current one is ringed. */
+  .steps { display: flex; list-style: none; margin: 14px 0 2px; padding: 0; }
+  .steps li { flex: 1 1 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); text-align: center; }
+  .steps li::before { content: ''; position: absolute; top: 12px; right: 50%; width: 100%; height: 2px; background: #d5dce5; }
+  .steps li:first-child::before { display: none; }
+  .steps li.done::before, .steps li[aria-current="step"]::before { background: var(--columbia-blue); }
+  .steps li span { position: relative; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--bg); border: 2px solid #c3ccd8; color: var(--text-secondary); font-size: 12.5px; }
+  .steps li.done span { background: var(--columbia-blue); border-color: var(--columbia-blue); color: #fff; }
+  .steps li[aria-current="step"] { color: var(--text); }
+  .steps li[aria-current="step"] span { background: #fff; border-color: var(--columbia-blue); color: var(--columbia-blue); box-shadow: 0 0 0 4px rgba(29, 79, 145, 0.14); }
+
+  /* Choices in a form. A picked one is tinted and ticked, not filled, so the only
+     solid blue thing on the screen is the button that moves forward. */
+  .choices { display: grid; gap: 10px; }
+  .choices.two-up { grid-template-columns: 1fr 1fr; }
+  .choices.three-up { grid-template-columns: repeat(3, 1fr); }
+  .choice { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 12px 12px 11px; border: 1px solid var(--field); border-radius: 10px; background: #fff; color: var(--text); text-align: left; cursor: pointer; transition: border-color 0.12s, background-color 0.12s, box-shadow 0.12s; }
+  .choice:hover { border-color: var(--columbia-blue); }
+  .choice strong { font-size: 15px; font-weight: 700; line-height: 1.25; }
+  .choice small { font-size: 12.5px; font-weight: 400; color: var(--text-secondary); line-height: 1.3; }
+  .choice .icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 9px; background: #eef2f6; color: #5a6278; }
+  .choice .iata { font-size: 19px; font-weight: 700; letter-spacing: 0.02em; line-height: 1.15; }
+  .choice .tick { position: absolute; top: 9px; right: 9px; display: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--columbia-blue); color: #fff; }
+  .choice[aria-pressed="true"] { border-color: var(--columbia-blue); background: #f1f6fc; box-shadow: inset 0 0 0 1px var(--columbia-blue); }
+  .choice[aria-pressed="true"] strong, .choice[aria-pressed="true"] .iata { color: var(--columbia-deep); }
+  .choice[aria-pressed="true"] .icon { background: var(--columbia-blue); color: #fff; }
+  .choice[aria-pressed="true"] .tick { display: grid; }
+  .pill.square[aria-pressed="true"] { background: #f1f6fc; color: var(--columbia-deep); border-color: var(--columbia-blue); box-shadow: inset 0 0 0 1px var(--columbia-blue); font-weight: 700; }
+  .card .legend { margin-top: -2px; font-size: 12.5px; }
+  .form-foot { display: flex; justify-content: flex-end; }
+  .form-foot .btn { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  @media (min-width: 621px) { .form-foot .btn { width: auto; min-width: 200px; padding: 0 28px; } .choice { padding: 14px 14px 13px; } }
+  @media (prefers-reduced-motion: reduce) { .choice { transition: none; } }
   .route { font-weight: 600; color: var(--text); }
   .notice { padding: 12px; border-radius: 8px; background: var(--good-bg); color: var(--good-ink); }
   .notice.info { background: var(--info-bg); color: var(--info-ink); }

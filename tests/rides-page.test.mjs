@@ -155,8 +155,10 @@ test('a poster and a rider can match from start to finish in a real browser', as
   assert.equal(await poster.getByText('Check your email', { exact: true }).count(), 0, 'no code screen');
   await poster.getByRole('heading', { name: '9:00 AM to JFK' }).waitFor();
   await poster.getByText('Posted by you').waitFor();
-  assert.equal(await poster.getByRole('button', { name: 'See requests' }).count(), 0, 'the browser that posted holds no key to the trip');
-  assert.ok(!JSON.stringify(await poster.evaluate(() => ({ ...localStorage }))).includes('token'), 'and stores none');
+  assert.equal(await poster.getByRole('button', { name: 'See requests' }).count(), 0, 'the browser that posted cannot open the trip');
+  const manageToken = privateLink(POSTER.email, 'manage').split('.').pop();
+  assert.ok(!JSON.stringify(await poster.evaluate(() => ({ ...localStorage }))).includes(manageToken), 'and does not hold its private link');
+  assert.equal(await poster.getByRole('button', { name: /^Cancel your .* trip$/ }).count(), 1, 'but it can cancel its own trip');
 
   /* ── Rider browses and asks to join, with no code ── */
   const rider = await newPage();
@@ -167,6 +169,7 @@ test('a poster and a rider can match from start to finish in a real browser', as
   assert.match(listText, /Posted by Priya/);
   assert.match(listText, /1 spot left/);
   assert.ok(!/Meet at/.test(listText), 'a campus-to-airport trip lists no meeting place');
+  assert.equal(await rider.getByRole('button', { name: /Cancel/ }).count(), 0, "nobody else can cancel someone's trip");
 
   await rider.getByRole('button', { name: /Ask to join Priya/ }).click();
   await rider.getByRole('heading', { name: "Ask to join Priya's ride" }).waitFor();
@@ -223,6 +226,62 @@ test('a poster and a rider can match from start to finish in a real browser', as
   assert.deepEqual(outside, [], 'the page talks to nothing but LionHour');
   assert.ok(requested.includes('/_vercel/insights/script.js'));
   assert.equal(await rider.locator('#rides-ad a').count(), 1, 'the sponsor banner is copied from the home page');
+});
+
+test('a poster can cancel their own trip straight from the Rides page', async (t) => {
+  const harness = createHarness({ startMs: Date.now() });
+  const { base } = await serve(t, harness);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  page.on('pageerror', error => { throw error; });
+  const tripDate = addDays(easternDate(Date.now()), 2);
+
+  const postTrip = async (time) => {
+    await page.getByRole('button', { name: 'Post a trip' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByLabel('Day').fill(tripDate);
+    await page.getByLabel('Leave campus at').fill(time);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await fillContact(page, POSTER);
+    await page.getByRole('button', { name: 'Post trip' }).click();
+    await page.getByText('Your trip is posted.').waitFor();
+  };
+
+  await page.goto(`${base}/rides`);
+  await postTrip('09:00');
+  await postTrip('15:30');
+  await harness.joinTrip((await harness.list()).trips[0].id);
+
+  // Each of this browser's trips can be cancelled from the list and from "Yours".
+  const yours = page.getByRole('region', { name: 'Your trips and requests' });
+  assert.equal(await yours.locator('button', { hasText: 'Cancel trip' }).count(), 2);
+  assert.equal(await page.locator('.trip').locator('button', { hasText: 'Cancel trip' }).count(), 2);
+
+  // Cancelling asks first, and "Keep it" changes nothing.
+  await page.locator('.trip', { hasText: '9:00 AM to JFK' }).locator('button', { hasText: 'Cancel trip' }).click();
+  await page.getByText('Cancel this trip?').waitFor();
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  assert.equal((await harness.list()).trips.length, 2);
+
+  await page.locator('.trip', { hasText: '9:00 AM to JFK' }).locator('button', { hasText: 'Cancel trip' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await page.getByText('Your trip is cancelled.').waitFor();
+  assert.deepEqual((await harness.list()).trips.map(trip => trip.time), ['15:30']);
+  assert.equal(await page.getByRole('heading', { name: '9:00 AM to JFK' }).count(), 0);
+  assert.match(harness.outbox.at(-1).subject, /cancelled/, 'the rider who asked is told');
+  assert.equal(harness.outbox.at(-1).to, RIDER.email);
+
+  // The other one goes from "Yours", and stays gone after a reload.
+  await yours.locator('button', { hasText: 'Cancel trip' }).click();
+  await yours.getByText(/Cancel your 3:30 PM to JFK/).waitFor();
+  await yours.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await page.getByText('Your trip is cancelled.').waitFor();
+  assert.equal((await harness.list()).trips.length, 0);
+  await page.reload();
+  await page.getByText('No trips to the airports yet.').waitFor();
+  assert.equal(await page.getByRole('button', { name: /Cancel/ }).count(), 0);
 });
 
 test('before Rides is switched on, the page loads and says it is not open yet', async (t) => {
