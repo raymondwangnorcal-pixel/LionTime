@@ -2054,3 +2054,17 @@
 - Supersedes: DEC-0107 in part — `index.html` now links to Rides.
 - Evidence: The user's 2026-12-22 request "Add a tab and test it".
 - Privacy waivers: none
+
+## DEC-0109 — Rides: drop bags and flexibility, and stop past days and times in the form
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: (1) A trip no longer has "Your bags" or "Flexible by". The two fields are removed from the post form, the trip details, the rules and the public trip card; anything about bags or timing goes in the optional note. (2) A day before today (Eastern) is refused as a bad day rather than a bad time, and the day range is checked even when the time is missing. The post form checks the day and time as they are picked, shows the reason beside the fields, sends nothing while either has passed, and starts the date picker at today by New York's clock rather than the day the list was loaded.
+- Rationale: The owner asked for both. The server already refused a departure that had passed, but the form let one be picked and said so only after "Post trip" was pressed, and a past day was reported as a problem with the time.
+- Scope: `lib/rides-rules.js` (`validateTrip`, `publicConfig`), `lib/rides-store.js` (`publicTrip`), `assets/rides.js`, `tests/rides-*.test.mjs`, `tests/helpers/rides-harness.mjs`.
+- Implementation: pending
+- Recorded against HEAD: `36daf184ef0d5e277fbdaff07d04b889fc0ce77b`
+- Supersedes: DEC-0107 in part — trips no longer carry bags or flexibility.
+- Evidence: The user's 2026-12-22 requests "Make it impossible to list a time or date that has already passed" and "Remove the your bags and flexible by".
+- Privacy waivers: none

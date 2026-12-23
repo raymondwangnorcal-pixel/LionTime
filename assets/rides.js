@@ -28,6 +28,13 @@
   }
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+  /* The day and time right now in New York, in the same shapes the form uses. */
+  const EASTERN_CLOCK = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  function easternNow() {
+    const part = Object.fromEntries(EASTERN_CLOCK.formatToParts(new Date()).map(p => [p.type, p.value]));
+    return { date: `${part.year}-${part.month}-${part.day}`, time: `${part.hour}:${part.minute}` };
+  }
+
   /* Storage can be unavailable (private mode, blocked). Everything still works without it. */
   const saved = {
     get(name, fallback) {
@@ -88,7 +95,7 @@
     invalid: [],
     joinId: null,
     ask: { name: me.name || '', email: me.email || '', phone: me.phone || '', note: '' },
-    form: { direction: 'to_airport', airport: 'JFK', date: '', time: '', meet: '', spots: 2, bags: '', flex: '', note: '', name: me.name || '', email: me.email || '', phone: me.phone || '' },
+    form: { direction: 'to_airport', airport: 'JFK', date: '', time: '', meet: '', spots: 2, note: '', name: me.name || '', email: me.email || '', phone: me.phone || '' },
     pending: null,
     code: '',
     resent: false,
@@ -133,8 +140,6 @@
       <dl class="facts">
         <dt>Meet at</dt><dd class="strong">${esc(trip.meet)}${fromAirport ? `, ${esc(airportName(trip.airport))}` : ''}</dd>
         <dt>Open</dt><dd>${esc(spotsLabel(trip.spotsLeft))}</dd>
-        <dt>Flexible by</dt><dd>${esc(trip.flex)}</dd>
-        <dt>Bags</dt><dd>${esc(trip.bags)}</dd>
         <dt>Note</dt><dd>${esc(trip.note || 'None')}</dd>
       </dl>
     </section>`;
@@ -235,9 +240,40 @@
     </form>`;
   }
 
+  /* A day or time that has already passed can't be posted. The server refuses it
+     too; this catches it while the person is still filling in the form. */
+  function whenProblem(form) {
+    if (!form.date || form.date < '1000') return null; // still typing the year
+    const now = easternNow();
+    if (form.date < now.date) return { field: 'date', message: 'That day has already passed. Pick today or a later day.' };
+    if (state.data.lastDate && form.date > state.data.lastDate) return { field: 'date', message: `Pick a day within the next ${state.data.config.maxDaysAhead} days.` };
+    if (form.date === now.date && form.time && form.time <= now.time) return { field: 'time', message: 'That time has already passed today. Pick a later time.' };
+    return null;
+  }
+
+  /* Updates the day and time fields in place, so typing a date is never interrupted. */
+  function showWhenProblem() {
+    const line = app.querySelector('[data-when-problem]');
+    if (!line) return;
+    const found = whenProblem(state.form);
+    line.textContent = found ? found.message : '';
+    line.hidden = !found;
+    const now = easternNow();
+    for (const name of ['date', 'time']) {
+      const input = app.querySelector(`[data-group="form"][data-field="${name}"]`);
+      if (!input) continue;
+      if (found && found.field === name) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+      if (name === 'time') { if (state.form.date === now.date) input.min = now.time; else input.removeAttribute('min'); }
+    }
+  }
+
   function viewPost() {
     const config = state.data.config;
     const form = state.form;
+    const now = easternNow();
+    const firstDay = now.date > state.data.today ? now.date : state.data.today;
+    const found = whenProblem(form);
+    const wrong = name => (found && found.field === name && !state.invalid.includes(name) ? 'aria-invalid="true"' : '');
     const fromAirport = form.direction === 'from_airport';
     const meets = fromAirport ? config.airports[form.airport].terminals : config.campusSpots;
     const select = (name, label, options) => `<label><span>${esc(label)}${STAR}</span><select data-group="form" data-field="${name}" required ${state.invalid.includes(name) ? 'aria-invalid="true"' : ''}>
@@ -250,12 +286,12 @@
         <div class="field"><span>Direction${STAR}</span>${pills('Direction', 'form.direction', [{ value: 'to_airport', label: 'To the airport' }, { value: 'from_airport', label: 'From the airport' }], form.direction, true)}</div>
         <div class="field"><span>Airport${STAR}</span>${pills('Airport', 'form.airport', Object.entries(config.airports).map(([id, a]) => ({ value: id, label: a.name })), form.airport, true)}</div>
         <div class="two">
-          ${field('form', 'date', 'Day', `type="date" min="${esc(state.data.today)}" max="${esc(state.data.lastDate)}"`, true)}
-          ${field('form', 'time', fromAirport ? 'Ready to leave at' : 'Leave campus at', 'type="time"', true)}
+          ${field('form', 'date', 'Day', `type="date" min="${esc(firstDay)}" max="${esc(state.data.lastDate)}" ${wrong('date')}`, true)}
+          ${field('form', 'time', fromAirport ? 'Ready to leave at' : 'Leave campus at', `type="time" ${form.date === now.date ? `min="${esc(now.time)}"` : ''} ${wrong('time')}`, true)}
         </div>
+        <p class="error" role="alert" data-when-problem ${found ? '' : 'hidden'}>${found ? esc(found.message) : ''}</p>
         ${select('meet', fromAirport ? 'Terminal' : 'Meet at', meets)}
         <div class="field"><span>Open spots${STAR}</span>${pills('Open spots', 'form.spots', Array.from({ length: config.maxSpots }, (_, i) => ({ value: i + 1, label: String(i + 1) })), form.spots, true)}</div>
-        <div class="two">${select('bags', 'Your bags', config.bags)}${select('flex', 'Flexible by', config.flex)}</div>
         ${field('form', 'note', 'Note (optional)', `type="text" maxlength="${config.noteLength}" placeholder="${fromAirport ? 'Flight lands at, where you\'ll wait' : 'Terminal, anything riders should know'}"`, false)}
         <p class="muted">All times are Eastern.</p>
       </section>
@@ -405,8 +441,8 @@
     email: 'Use an email ending in columbia.edu or barnard.edu.',
     phone: 'Add a phone number with area code.',
     note: 'Keep the note under 140 characters, with no links.',
-    date: 'Pick a day within the next 60 days.',
-    time: 'Pick a time that is still ahead.',
+    date: 'Pick a day from today to 60 days ahead.',
+    time: 'That time has already passed. Pick a later time.',
   };
 
   function showFieldProblems(body) {
@@ -437,11 +473,18 @@
 
   async function submitPost() {
     const form = state.form;
-    const missing = ['date', 'time', 'meet', 'bags', 'flex', 'name', 'email', 'phone'].filter(name => !String(form[name]).trim());
+    const missing = ['date', 'time', 'meet', 'name', 'email', 'phone'].filter(name => !String(form[name]).trim());
     if (missing.length) {
       state.invalid = missing;
       state.error = 'Fill in every field marked with a red asterisk.';
       return render();
+    }
+    const found = whenProblem(form);
+    if (found) {
+      state.invalid = []; state.error = null; render();
+      const input = app.querySelector(`[data-group="form"][data-field="${found.field}"]`);
+      if (input) input.focus();
+      return;
     }
     state.busy = true; state.error = null; state.invalid = []; render();
     rememberMe(form);
@@ -599,6 +642,7 @@
       return;
     }
     state[input.dataset.group][input.dataset.field] = input.value;
+    if (input.dataset.group === 'form' && (input.dataset.field === 'date' || input.dataset.field === 'time')) showWhenProblem();
   });
 
   app.addEventListener('submit', event => {

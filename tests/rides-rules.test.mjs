@@ -8,7 +8,7 @@ import {
 const NOW = Date.parse('2026-12-14T15:00:00Z');
 const trip = (overrides = {}) => ({
   direction: 'to_airport', airport: 'JFK', date: '2026-12-18', time: '09:00',
-  meet: '116th and Broadway', spots: 2, bags: '1 suitcase', flex: '15 minutes', note: '', ...overrides,
+  meet: '116th and Broadway', spots: 2, note: '', ...overrides,
 });
 
 test('accepts Columbia and Barnard addresses, including school subdomains', () => {
@@ -79,11 +79,22 @@ test('an airport-to-campus trip must name a terminal at that airport', () => {
 
 test('rejects past trips, trips too far ahead, and made-up choices', () => {
   assert.deepEqual(validateTrip(trip({ date: '2026-12-14', time: '09:59' }), NOW).fields, ['time']);
+  assert.deepEqual(validateTrip(trip({ date: '2026-12-14', time: '10:00' }), NOW).fields, ['time'], 'this very minute has passed');
+  assert.equal(validateTrip(trip({ date: '2026-12-14', time: '10:01' }), NOW).ok, true);
+  assert.deepEqual(validateTrip(trip({ date: '2026-12-13', time: '23:59' }), NOW).fields, ['date'], 'yesterday is a bad day, not a bad time');
+  assert.deepEqual(validateTrip(trip({ date: '2025-12-18' }), NOW).fields, ['date']);
+  // Late evening in New York is already tomorrow in UTC: today's date must still be allowed.
+  const lateEvening = Date.parse('2026-12-15T03:30:00Z'); // 10:30 PM Eastern on Dec 14
+  assert.equal(validateTrip(trip({ date: '2026-12-14', time: '23:00' }), lateEvening).ok, true);
+  assert.deepEqual(validateTrip(trip({ date: '2026-12-14', time: '22:00' }), lateEvening).fields, ['time']);
   assert.deepEqual(validateTrip(trip({ date: '2027-02-13' }), NOW).fields, ['date']);
   assert.equal(validateTrip(trip({ date: '2027-02-12' }), NOW).ok, true);
   assert.deepEqual(validateTrip(trip({ date: '2026-02-30' }), NOW).fields, ['date']);
   assert.deepEqual(validateTrip(trip({ spots: 4 }), NOW).fields, ['spots']);
   assert.deepEqual(validateTrip(trip({ spots: '2' }), NOW).fields, ['spots']);
-  assert.deepEqual(validateTrip(trip({ airport: 'BOS', bags: 'a piano', flex: 'whenever' }), NOW).fields.sort(), ['airport', 'bags', 'flex']);
+  assert.deepEqual(validateTrip(trip({ airport: 'BOS' }), NOW).fields, ['airport']);
+  const kept = validateTrip(trip({ bags: '1 suitcase', flex: '15 minutes' }), NOW);
+  assert.equal(kept.ok, true);
+  assert.ok(!('bags' in kept.trip) && !('flex' in kept.trip), 'bags and flexibility are no longer part of a trip');
   assert.deepEqual(validateTrip(trip({ meet: 'my dorm room' }), NOW).fields, ['meet']);
 });

@@ -7,7 +7,7 @@ export const START = Date.parse('2026-12-14T15:00:00Z');
 
 export const TRIP = Object.freeze({
   direction: 'to_airport', airport: 'JFK', date: '2026-12-18', time: '09:00',
-  meet: '116th and Broadway', spots: 2, bags: '1 suitcase', flex: '15 minutes', note: 'Terminal 4',
+  meet: '116th and Broadway', spots: 2, note: 'Terminal 4',
 });
 export const POSTER = Object.freeze({ name: 'Priya', email: 'pk1234@columbia.edu', phone: '212-555-0101' });
 export const RIDER = Object.freeze({ name: 'Maya', email: 'mr5678@barnard.edu', phone: '(646) 555-0102' });

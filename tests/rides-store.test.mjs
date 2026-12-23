@@ -7,7 +7,7 @@ const NOW = Date.parse('2026-12-14T15:00:00Z');
 const trip = (overrides = {}) => ({
   id: 'trip-one', status: 'live', direction: 'to_airport', airport: 'JFK', date: '2026-12-18', time: '09:00',
   depMs: Date.parse('2026-12-18T14:00:00Z'), expMs: Date.parse('2026-12-20T05:00:00Z'),
-  meet: '116th and Broadway', spots: 2, bags: '1 suitcase', flex: '15 minutes', note: '',
+  meet: '116th and Broadway', spots: 2, note: '',
   name: 'Priya', email: 'pk1234@columbia.edu', phone: '212-555-0101', emailHash: 'abc', createdAt: NOW, ...overrides,
 });
 

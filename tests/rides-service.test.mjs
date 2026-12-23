@@ -17,7 +17,7 @@ test('browsing needs no code and never exposes an email or phone number', async 
   assert.equal(listing.body.enabled, true);
   assert.equal(listing.body.trips.length, 1);
   assert.deepEqual(Object.keys(listing.body.trips[0]).sort(), [
-    'airport', 'bags', 'date', 'depMs', 'direction', 'flex', 'id', 'meet', 'name', 'note', 'spots', 'spotsLeft', 'time',
+    'airport', 'date', 'depMs', 'direction', 'id', 'meet', 'name', 'note', 'spots', 'spotsLeft', 'time',
   ]);
   const text = JSON.stringify(listing.body);
   for (const secret of [POSTER.email, POSTER.phone, RIDER.email, RIDER.phone, RIDER.name]) {
