@@ -10,6 +10,7 @@ import { createHarness } from './helpers/rides-harness.mjs';
 const root = new URL('../', import.meta.url);
 const ridesHtml = readFileSync(new URL('rides.html', root), 'utf8');
 const indexHtml = readFileSync(new URL('index.html', root), 'utf8');
+const sitemap = readFileSync(new URL('sitemap.xml', root), 'utf8');
 const vercel = JSON.parse(readFileSync(new URL('vercel.json', root), 'utf8'));
 
 const POSTER = { name: 'Priya', email: 'pk1234@columbia.edu', phone: '212-555-0101' };
@@ -47,9 +48,11 @@ async function fillContact(page, person) {
 
 test('Rides is its own page and leaves the existing site alone', () => {
   assert.deepEqual(vercel.functions['api/rides.js'], { maxDuration: 10 });
-  assert.ok(!/rides/i.test(indexHtml), 'index.html does not mention rides until the tab is launched');
+  assert.equal(indexHtml.match(/rides/gi).length, 2, 'index.html mentions Rides only in its tab');
+  assert.match(indexHtml, /<a class="cat-tab" href="\/rides">Rides<\/a>/);
   assert.ok(!/googletagmanager|gtag\(/.test(ridesHtml), 'no Google Analytics on the Rides page');
-  assert.match(ridesHtml, /<meta name="robots" content="noindex">/);
+  assert.ok(!/noindex/.test(ridesHtml), 'the Rides page is open to search now that the tab is live');
+  assert.match(sitemap, /<loc>https:\/\/lionhour\.com\/rides<\/loc>/);
   assert.match(ridesHtml, /href="\/privacy\.html">Privacy Policy<\/a>/);
 });
 

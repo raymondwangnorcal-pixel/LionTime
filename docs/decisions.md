@@ -2040,3 +2040,17 @@
 - Supersedes: none
 - Evidence: The user's 2026-12-21 requests and answers in the planning conversation, and the plan "LionHour airport rides plan".
 - Privacy waivers: none
+
+## DEC-0108 — Launch the Rides tab on the home page
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: The home page's category tab row gains a seventh tab, "Rides", a plain link to `/rides`. It has no `data-cat`, so the tab click handler leaves it alone and the browser navigates. `/rides` is added to the sitemap and the `noindex` tag is removed from `rides.html`. On phones the tabs are set at 12px with 7px side padding (was 12.5px and 8.8px), the same as the Rides page, so all seven fit a 390px screen without scrolling. Nothing else on the home page changes.
+- Rationale: Rides was merged and switched on (DEC-0107) but reachable only by typing the address. The owner asked for the tab before the real-inbox email test rather than after it.
+- Scope: `index.html` (tab row, tab click handler), `rides.html`, `scripts/generate-seo.mjs`, generated `sitemap.xml`, `tests/rides-page.test.mjs`, `docs/rides-operations.md`.
+- Implementation: pending
+- Recorded against HEAD: `87c0a9ab5bfcd68a3c8b44b857b3bbc31dcb33bd`
+- Supersedes: DEC-0107 in part — `index.html` now links to Rides.
+- Evidence: The user's 2026-12-22 request "Add a tab and test it".
+- Privacy waivers: none
