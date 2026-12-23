@@ -28,22 +28,56 @@
   button, input, select { font: inherit; color: inherit; }
   [hidden] { display: none !important; }
 
-  /* ── Header and tabs, matching the main site ── */
-  .header { background: linear-gradient(135deg, var(--columbia-blue) 0%, var(--columbia-deep) 100%); color: #fff; padding: 11px 16px; display: flex; flex-direction: column; gap: 9px; }
-  .header-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; max-width: 1200px; margin: 0 auto; }
-  .site-title { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.25px; color: #fff; text-decoration: none; }
+  /* ── Header and tabs: the same layout and measurements as the home page ── */
+  .header {
+    background: linear-gradient(135deg, var(--columbia-blue) 0%, var(--columbia-deep) 100%);
+    color: #fff; padding: 0.45rem 1.5rem; min-height: calc(49px + 1.8rem); line-height: normal;
+    /* One row: title, sponsor banner on the page's centre line, links. */
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 520px) minmax(max-content, 1fr);
+    grid-template-areas: "title ad actions";
+    align-items: center; column-gap: 1.5rem; row-gap: 0;
+    position: relative; z-index: 40;
+  }
+  .header-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+  .header-bg::before { content: ''; position: absolute; top: -50%; right: -18%; width: 380px; height: 380px; background: rgba(255,255,255,0.04); border-radius: 50%; }
+  .header-bg::after { content: ''; position: absolute; bottom: -30%; left: -8%; width: 280px; height: 280px; background: rgba(255,255,255,0.03); border-radius: 50%; }
+  .header-content { grid-area: title; position: relative; z-index: 1; display: flex; align-items: center; }
+  .site-title { display: block; font-size: 2.6rem; font-weight: 700; letter-spacing: -0.5px; color: #fff; text-decoration: none; }
   .site-title span { color: var(--columbia-pale); font-weight: 400; }
-  .header-link { color: #fff; font-size: 0.82rem; font-weight: 600; text-underline-offset: 0.18rem; }
-  .ad-slot { width: 100%; max-width: 520px; aspect-ratio: 728 / 90; align-self: center; background: #171717; overflow: hidden; }
+  /* The banner's space is held from the start, so the header never jumps when it loads. */
+  .ad-slot { grid-area: ad; width: min(100%, 520px); aspect-ratio: 728 / 90; justify-self: center; background: #171717; overflow: hidden; position: relative; z-index: 1; }
   .ad-slot a, .ad-slot img { display: block; width: 100%; height: 100%; }
   .ad-slot img { object-fit: cover; }
-  .tabs { background: #fff; border-bottom: 1px solid var(--hairline); overflow-x: auto; scrollbar-width: none; }
+  .header-actions { grid-area: actions; position: relative; z-index: 2; display: grid; justify-items: end; gap: 0.3rem; text-align: right; }
+  .header-link { color: #fff; font-size: 1rem; font-weight: 600; text-decoration: underline; text-underline-offset: 0.18rem; cursor: pointer; }
+  .header-link:hover { color: var(--columbia-pale); }
+  .about-details { position: relative; z-index: 3; }
+  .about-details summary { list-style: none; }
+  .about-details summary::-webkit-details-marker { display: none; }
+  .about-copy { position: absolute; top: calc(100% + 0.45rem); right: 0; width: min(18rem, calc(100vw - 2rem)); padding: 0.75rem; border-radius: 8px; background: #fff; color: var(--text); box-shadow: 0 4px 12px rgba(0,0,0,0.1), 0 2px 4px rgba(0,0,0,0.06); font-size: 0.78rem; font-weight: 400; line-height: 1.45; text-align: left; z-index: 20; }
+  /* Between phone and full width the whole header scales together, as on the home page. */
+  @media (min-width: 621px) and (max-width: 855px) {
+    .header { --u: calc(100vw / 856); grid-template-columns: max-content minmax(0, calc(520 * var(--u))) max-content; justify-content: space-between; column-gap: calc(24 * var(--u)); min-height: calc(77.8 * var(--u)); padding: calc(7.2 * var(--u)) calc(24 * var(--u)); }
+    .site-title { font-size: calc(41.6 * var(--u)); letter-spacing: calc(-0.5 * var(--u)); }
+    .header-actions { gap: calc(4.8 * var(--u)); }
+    .header-link { font-size: calc(16 * var(--u)); text-underline-offset: calc(2.9 * var(--u)); }
+  }
+  /* Phones: banner on its own row, then the title with the links beside it. */
+  @media (max-width: 620px) {
+    .header { padding: 0.7rem 1rem; min-height: 0; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ad ad" "title actions"; column-gap: 1rem; row-gap: 0.55rem; }
+    .header.no-ad { grid-template-areas: "title actions"; }
+    .site-title { font-size: 1.25rem; letter-spacing: -0.25px; }
+    .header-actions { grid-auto-flow: column; align-items: center; gap: 0.9rem; }
+    .header-link { font-size: 0.82rem; }
+  }
+  .tabs { background: #fff; border-bottom: 1px solid var(--hairline); padding: 0.55rem 1.5rem 0; display: flex; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tabs-inner { display: flex; width: max-content; margin: 0 auto; padding: 0 6px; }
-  .tab { padding: 13px 7px 11px; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
-  .tab:hover { color: var(--columbia-blue); }
+  .tabs-inner { display: flex; gap: 0.15rem; margin: 0 auto; }
+  .tab { padding: 0.4rem 0.85rem 0.5rem; font-size: 0.84rem; font-weight: 600; line-height: normal; color: var(--text-secondary); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; }
+  .tab:hover { color: var(--columbia-blue); background: #f3f7fb; }
   .tab.active { color: var(--columbia-blue); border-bottom-color: var(--columbia-blue); }
-  @media (min-width: 621px) { .site-title { font-size: 1.9rem; } .header-link { font-size: 1rem; } .tab { font-size: 0.84rem; padding: 13px 14px 11px; } }
+  @media (max-width: 620px) { .tabs { padding: 0.35rem 0.5rem 0; } .tabs-inner { gap: 0; } .tab { font-size: 0.75rem; padding: 0.35rem 0.4375rem 0.45rem; } }
 
   /* ── Page ── */
   main { max-width: 760px; margin: 0 auto; padding: 18px 16px 32px; }
@@ -71,30 +105,49 @@
   .pill { flex: 1 1 0; min-height: 44px; padding: 0 4px; border: 1px solid var(--field); border-radius: 22px; background: #fff; color: #3f475a; font-weight: 600; cursor: pointer; }
   .pill.square { border-radius: 8px; }
   .pill[aria-pressed="true"] { background: var(--columbia-blue); border-color: var(--columbia-blue); color: #fff; }
-  .filter .pill { max-width: 120px; }
-  .group-label { font-size: 15px; font-weight: 600; }
 
   /* ── Trip list ── */
   .day { border-radius: var(--radius); overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
   .day-head { display: flex; align-items: center; justify-content: space-between; background: var(--columbia-blue); color: #fff; padding: 10px 16px; }
   .day-head h2 { font-size: 16px; }
   .day-head span { font-size: 13px; color: #e3edf7; }
-  .trip { padding: 14px 16px; border-bottom: 1px solid #d5dde6; }
+  .trip { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 16px; border-bottom: 1px solid var(--hairline); }
   .trip:last-child { border-bottom: 0; }
-  .trip-top, .trip-bottom { display: flex; justify-content: space-between; gap: 12px; }
-  .trip-top { align-items: center; }
-  .trip-bottom { align-items: flex-end; margin-top: 6px; }
-  .trip-actions { display: flex; flex-direction: column; gap: 6px; }
-  .mine-item .btn, .trip-bottom .btn { flex: none; white-space: nowrap; }
-  .trip h3 { font-size: 18px; line-height: 1.3; }
-  .trip p { font-size: 14.5px; line-height: 1.55; color: #3f475a; }
-  .trip .btn { flex: none; padding: 0 16px; }
+  .trip-main { min-width: 0; }
+  .trip h3 { font-size: 17px; line-height: 1.3; }
+  .trip p { margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: var(--text-secondary); }
+  .trip-side { flex: none; display: flex; align-items: center; gap: 10px; }
+  .badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .trip .btn { flex: none; min-height: 40px; padding: 0 16px; white-space: nowrap; }
+  @media (max-width: 620px) { .trip-side { flex-direction: column; align-items: flex-end; gap: 8px; } }
   .badge { flex: none; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 20px; white-space: nowrap; background: var(--good-bg); color: #166534; }
   .badge.info { background: var(--info-bg); color: var(--info-ink); }
   .badge.quiet { background: var(--quiet-bg); color: var(--quiet-ink); }
   .empty { padding: 28px 16px; text-align: center; background: var(--surface); border-radius: var(--radius); color: var(--text-secondary); }
-  .mine { display: flex; flex-direction: column; gap: 8px; }
-  .mine-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  /* Yours: one row per trip or request, with what can be done to it on the right. */
+  .mine { gap: 0; padding: 14px 16px 6px; }
+  .mine h2 { font-size: 12.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: 2px; }
+  .mine-item { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--hairline); }
+  .mine h2 + .mine-item { border-top: 0; }
+  .mine-text { display: flex; flex-direction: column; min-width: 0; }
+  .mine-text strong { font-size: 15.5px; line-height: 1.3; }
+  .mine-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mine-item .btn { flex: none; min-height: 38px; padding: 0 15px; white-space: nowrap; }
+  .mine-item.confirm { display: block; }
+  .mine-item.confirm .pair { margin-top: 10px; }
+
+  /* Filters: a two-way switch and a row of chips. Neither is filled solid, so
+     "Post a trip" stays the one strong button on the page. */
+  .page-head h1 { font-size: 23px; }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+  .pills.seg { flex: 0 1 340px; gap: 3px; padding: 3px; border-radius: 22px; background: #e1e7ee; }
+  .pills.seg .pill { min-height: 38px; border: 0; border-radius: 19px; background: transparent; color: var(--text-secondary); }
+  .pills.seg .pill[aria-pressed="true"] { background: #fff; color: var(--columbia-deep); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,0.16); }
+  .pills.chips { flex-wrap: wrap; gap: 6px; }
+  .pills.chips .pill { flex: none; min-height: 36px; padding: 0 14px; border-color: #c3ccd8; font-size: 13.5px; }
+  .pills.chips .pill:hover { border-color: var(--columbia-blue); }
+  .pills.chips .pill[aria-pressed="true"] { background: #f1f6fc; color: var(--columbia-deep); border-color: var(--columbia-blue); box-shadow: inset 0 0 0 1px var(--columbia-blue); font-weight: 700; }
+  @media (max-width: 620px) { .pills.seg { flex-basis: 100%; } .pills.seg .pill { min-height: 40px; } .pills.chips { width: 100%; } .pills.chips .pill { flex: 1 1 auto; min-height: 40px; padding: 0 8px; } }
 
   /* ── Chosen trip ── */
   .chosen { border-radius: var(--radius); overflow: hidden; background: var(--surface); border: 2px solid var(--columbia-blue); }
@@ -176,11 +229,16 @@ if (window.__ridesLink) history.replaceState(null, '', location.pathname);
 </script>
 
 <header class="header">
-  <aside class="ad-slot" id="rides-ad" aria-label="Advertisement slot" hidden></aside>
-  <div class="header-row">
-    <a class="site-title" href="/">Lion<span>Hour</span></a>
+  <div class="header-bg" aria-hidden="true"></div>
+  <div class="header-actions">
     <a class="header-link" href="https://docs.google.com/forms/d/e/1FAIpQLSdpToXB8tdcgGGDQYynTmuKIf2JU-3d3ojvyx7o9GIn8mRSSg/viewform?usp=publish-editor" target="_blank" rel="noopener noreferrer">Feedback</a>
+    <details class="about-details">
+      <summary class="header-link">About</summary>
+      <p class="about-copy">LionHour is an aggregator for building times at Columbia University. I created this because I was tired of parsing through all the random building links lol</p>
+    </details>
   </div>
+  <aside class="ad-slot" id="rides-ad" aria-label="Advertisement slot"></aside>
+  <div class="header-content"><a class="site-title" href="/">Lion<span>Hour</span></a></div>
 </header>
 
 <nav class="tabs" aria-label="Category">

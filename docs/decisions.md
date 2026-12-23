@@ -2124,3 +2124,17 @@
 - Supersedes: none
 - Evidence: The user's 2026-12-22 requests "Have it not be autoselected" and "Also add a back button at the bottom to mirror the next button".
 - Privacy waivers: none
+
+## DEC-0114 — Rides: header matches the home page, and a tidier trip list
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: (1) The Rides header uses the home page's layout and measurements: on wide screens one row with the title at the left, the sponsor banner on the centre line and Feedback and About at the right; on phones the banner on its own row above the title. The banner's space is held from the start and given back only if no banner can be loaded. The tab row uses the home page's spacing. (2) On the trip list, "Yours" is the one place to act on your own trips and requests (See requests, Cancel trip, See request); the list marks them with a "Your trip" or "Requested" badge and offers no second button. The direction filter is a two-way switch and the airport filter a row of chips, neither filled solid, so "Post a trip" is the only strong button. Trip rows are one line with the badges and button at the right.
+- Rationale: The owner asked why the title and banner looked awkward and asked for the page to be refined. The Rides header had used the phone layout at every width (banner stacked above a title row capped at 1200px), so the title sat inset under the banner, the header was twice the home page's height, and it jumped when the banner loaded. The list showed the same Cancel button twice for one trip.
+- Scope: `rides.html` (header markup and styles, list styles), `assets/rides.js` (`viewList`, `pills`, `showAd`), `tests/rides-page.test.mjs`.
+- Implementation: pending
+- Recorded against HEAD: `85d137c64a8b7d776c49982a07a8bb54b34a8fb8`
+- Supersedes: DEC-0111 in part — Cancel trip is offered under "Yours" only, no longer in the list row as well.
+- Evidence: The user's 2026-12-22 screenshot of the Rides page and request; a browser test that compares the position and size of the title, banner and links on `/rides` and `/` at 1280, 760 and 390px.
+- Privacy waivers: none

@@ -152,8 +152,11 @@
     </section>`;
   }
 
-  function pills(group, name, options, current, square) {
-    return `<div class="pills" role="group" aria-label="${esc(group)}">${options.map(o => `<button type="button" class="pill${square ? ' square' : ''}" data-pick="${esc(name)}" data-value="${esc(o.value)}" aria-pressed="${String(o.value) === String(current)}">${esc(o.label)}</button>`).join('')}</div>`;
+  /* `look` is true for a form choice, 'seg' for a two-way switch, 'chips' for a row of filters. */
+  function pills(group, name, options, current, look) {
+    const square = look === true;
+    const row = look === 'seg' || look === 'chips' ? ` ${look}` : '';
+    return `<div class="pills${row}" role="group" aria-label="${esc(group)}">${options.map(o => `<button type="button" class="pill${square ? ' square' : ''}" data-pick="${esc(name)}" data-value="${esc(o.value)}" aria-pressed="${String(o.value) === String(current)}">${esc(o.label)}</button>`).join('')}</div>`;
   }
 
   function field(group, name, label, attrs, required) {
@@ -171,8 +174,7 @@
 
   function viewList() {
     const data = state.data;
-    const mine = grants('trips');
-    const asked = grants('requests');
+    const tripById = id => data.trips.find(t => t.id === id);
     // The public list is cached for half a minute, so a trip cancelled here is hidden at once.
     const trips = data.trips.filter(t => t.direction === state.direction && (state.airport === 'All' || t.airport === state.airport) && !marked('cancelled', t.id));
     const days = [];
@@ -183,50 +185,55 @@
     }
     const toAirport = state.direction === 'to_airport';
 
-    // Trips posted from this browser whose emailed link has not been opened here yet.
-    const postedHere = marks('posted').filter(m => m.cancelToken && m.label && !myTrip(m.tripId) && !marked('cancelled', m.tripId) && data.trips.some(t => t.id === m.tripId));
-    const yours = mine.length || asked.length || postedHere.length ? `<section class="card mine" aria-label="Your trips and requests">
+    /* "Yours" is the one place to act on your own trips and requests, whichever
+       way the list below is filtered. A trip shows there once: opened from its
+       emailed link (it can show requests), or just posted here (it can only cancel). */
+    const myTrips = [
+      ...grants('trips').map(g => ({ tripId: g.tripId, label: g.label, open: true, cancel: Boolean(tripById(g.tripId)) })),
+      ...marks('posted').filter(m => m.label && !myTrip(m.tripId) && !marked('cancelled', m.tripId) && tripById(m.tripId))
+        .map(m => ({ tripId: m.tripId, label: m.label, open: false, cancel: Boolean(m.cancelToken) })),
+    ];
+    const myRequests = [
+      ...grants('requests').map(g => ({ tripId: g.tripId, label: g.label, open: true })),
+      ...marks('asked').filter(m => m.label && !myRequest(m.tripId) && tripById(m.tripId)).map(m => ({ tripId: m.tripId, label: m.label, open: false })),
+    ];
+    const item = (label, detail, actions) => {
+      const [what, ...when] = String(label).split(', ');
+      return `<div class="mine-item"><div class="mine-text"><strong>${esc(what)}</strong><span class="muted">${esc(when.join(', '))} · ${detail}</span></div>${actions ? `<div class="mine-actions">${actions}</div>` : ''}</div>`;
+    };
+    const yours = myTrips.length || myRequests.length ? `<section class="card mine" aria-label="Your trips and requests">
         <h2>Yours</h2>
-        ${postedHere.map(m => (state.confirming === `cancel-yours:${m.tripId}`
-          ? `<div class="mine-item" style="display:block"><p><strong>Cancel your ${esc(m.label)} trip?</strong> Anyone who asked to join gets an email.</p>${errorLine()}<div class="pair" style="margin-top:10px"><button type="button" class="btn" data-act="cancel-mine" data-trip="${esc(m.tripId)}" ${state.busy ? 'disabled' : ''}>Yes, cancel it</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div></div>`
-          : `<div class="mine-item"><span>Your trip: ${esc(m.label)}</span><button type="button" class="btn plain" data-act="confirm" data-what="cancel-yours:${esc(m.tripId)}" aria-label="Cancel your ${esc(m.label)} trip from your list">Cancel trip</button></div>`)).join('')}
-        ${mine.map(g => `<div class="mine-item"><span>Your trip: ${esc(g.label)}</span><button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(g.tripId)}">See requests</button></div>`).join('')}
-        ${asked.map(g => `<div class="mine-item"><span>Your request: ${esc(g.label)}</span><button type="button" class="btn ghost" data-act="open-request" data-trip="${esc(g.tripId)}">See request</button></div>`).join('')}
+        ${myTrips.map(t => (state.confirming === `cancel:${t.tripId}`
+          ? `<div class="mine-item confirm"><p><strong>Cancel your ${esc(t.label)} trip?</strong> Anyone who asked to join gets an email.</p>${errorLine()}<div class="pair"><button type="button" class="btn" data-act="cancel-mine" data-trip="${esc(t.tripId)}" ${state.busy ? 'disabled' : ''}>Yes, cancel it</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div></div>`
+          : item(t.label, t.open ? 'Posted by you' : 'Requests come by email', [
+            t.open ? `<button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(t.tripId)}">See requests</button>` : '',
+            t.cancel ? `<button type="button" class="btn plain" data-act="confirm" data-what="cancel:${esc(t.tripId)}" aria-label="Cancel your ${esc(t.label)} trip">Cancel trip</button>` : '',
+          ].join('')))).join('')}
+        ${myRequests.map(r => item(r.label, r.open ? 'You asked to join' : 'We emailed you a link to your request',
+          r.open ? `<button type="button" class="btn ghost" data-act="open-request" data-trip="${esc(r.tripId)}">See request</button>` : '')).join('')}
       </section>` : '';
 
     const dayBlocks = days.map(day => `<section class="day">
         <div class="day-head"><h2>${esc(dayTitle(day.date))}</h2><span>${plural(day.trips.length, 'trip')}</span></div>
         ${day.trips.map(trip => {
-          const own = myTrip(trip.id);
-          const request = myRequest(trip.id);
+          const mineRow = myTrip(trip.id) || marked('posted', trip.id);
+          const asked = myRequest(trip.id) || marked('asked', trip.id);
           const full = trip.spotsLeft < 1;
-          const badge = request || marked('asked', trip.id) ? '<span class="badge info">Requested</span>' : `<span class="badge${full ? ' quiet' : ''}">${esc(spotsLabel(trip.spotsLeft))}</span>`;
-          const posted = !own && marked('posted', trip.id);
-          const askedHere = !request && marked('asked', trip.id);
-          const cancelButton = `<button type="button" class="btn plain" data-act="confirm" data-what="cancel:${esc(trip.id)}" aria-label="Cancel your ${esc(headline(trip))} trip">Cancel trip</button>`;
-          let action = '';
-          if (state.confirming === `cancel:${trip.id}`) {
-            return `<article class="trip">
-              <div class="trip-top"><h3>${esc(headline(trip))}</h3>${badge}</div>
-              <p style="margin-top:6px"><strong>Cancel this trip?</strong> Anyone who asked to join gets an email.</p>
-              ${errorLine()}
-              <div class="pair" style="margin-top:10px"><button type="button" class="btn" data-act="cancel-mine" data-trip="${esc(trip.id)}" ${state.busy ? 'disabled' : ''}>Yes, cancel it</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div>
-            </article>`;
-          }
-          if (own) action = `<div class="trip-actions"><button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(trip.id)}">See requests</button>${cancelButton}</div>`;
-          else if (posted) action = posted.cancelToken ? cancelButton : '<span class="muted" style="text-align:right">Manage from your email</span>';
-          else if (askedHere) action = '<span class="muted" style="text-align:right">See your email</span>';
-          else if (request) action = `<button type="button" class="btn ghost" data-act="open-request" data-trip="${esc(trip.id)}">See request</button>`;
-          else if (data.enabled && !full) action = `<button type="button" class="btn" data-act="join" data-trip="${esc(trip.id)}" aria-label="Ask to join ${esc(trip.name)}'s ${esc(headline(trip))} ride">Ask to join</button>`;
+          const badges = `${mineRow ? '<span class="badge info">Your trip</span>' : ''}${asked ? '<span class="badge info">Requested</span>' : ''}<span class="badge${full ? ' quiet' : ''}">${esc(spotsLabel(trip.spotsLeft))}</span>`;
+          const action = !mineRow && !asked && data.enabled && !full
+            ? `<button type="button" class="btn" data-act="join" data-trip="${esc(trip.id)}" aria-label="Ask to join ${esc(trip.name)}'s ${esc(headline(trip))} ride">Ask to join</button>` : '';
           return `<article class="trip">
-            <div class="trip-top"><h3>${esc(headline(trip))}</h3>${badge}</div>
-            <div class="trip-bottom"><p>${trip.meet ? `Meet at ${esc(trip.meet)}<br>` : ''}${own ? 'Posted by you' : posted ? 'Posted by you<br>See requests from the link we emailed' : `Posted by ${esc(trip.name)}`}</p>${action}</div>
+            <div class="trip-main">
+              <h3>${esc(headline(trip))}</h3>
+              <p>${mineRow ? 'Posted by you' : `Posted by ${esc(trip.name)}`}${trip.meet ? ` · Meet at ${esc(trip.meet)}` : ''}</p>
+            </div>
+            <div class="trip-side"><div class="badges">${badges}</div>${action}</div>
           </article>`;
         }).join('')}
       </section>`).join('');
 
     return `<div class="stack">
-      <div class="row">
+      <div class="row page-head">
         <div style="flex:1 1 200px">
           <h1 tabindex="-1">Share an Uber</h1>
           <p class="sub">${toAirport ? 'Find someone leaving campus<br>at the same time you are.' : 'Find someone heading back<br>to campus when you land.'}</p>
@@ -236,10 +243,9 @@
       ${data.enabled ? '' : '<p class="notice info" role="status"><strong>Rides isn\'t open yet.</strong> Check back soon.</p>'}
       ${state.notice ? `<p class="notice" role="status">${state.notice}</p>` : ''}
       ${yours}
-      ${pills('Direction', 'direction', [{ value: 'to_airport', label: 'To the airport' }, { value: 'from_airport', label: 'From the airport' }], state.direction)}
-      <div class="stack filter" style="gap:7px">
-        <span class="group-label">Which airport?</span>
-        ${pills('Airport', 'airport', [{ value: 'All', label: 'All' }, ...Object.entries(data.config.airports).map(([id, a]) => ({ value: id, label: a.name }))], state.airport)}
+      <div class="filters">
+        ${pills('Direction', 'direction', [{ value: 'to_airport', label: 'To the airport' }, { value: 'from_airport', label: 'From the airport' }], state.direction, 'seg')}
+        ${pills('Airport', 'airport', [{ value: 'All', label: 'All airports' }, ...Object.entries(data.config.airports).map(([id, a]) => ({ value: id, label: a.name }))], state.airport, 'chips')}
       </div>
       ${dayBlocks || `<p class="empty">No trips ${toAirport ? 'to' : 'from'} ${state.airport === 'All' ? 'the airports' : esc(airportName(state.airport))} yet.${data.enabled ? ' Post yours and others can ask to join.' : ''}</p>`}
       <p class="muted">Posting or joining takes a Columbia or Barnard email address. LionHour doesn't confirm who anyone is, so meet in a public place and don't send money before the ride. All times are Eastern.</p>
@@ -520,7 +526,7 @@
   }
 
   function afterRequested(body, trip) {
-    mark('asked', trip);
+    mark('asked', trip, { label: `${headline(trip)}, ${dayTitle(trip.date)}` });
     state.ask.note = '';
     go('list', {
       direction: trip.direction,
@@ -744,12 +750,15 @@
 
   /* The sponsor banner is read from the home page, so there is only one place to change it. */
   async function showAd() {
+    const target = document.getElementById('rides-ad');
+    if (!target) return;
+    // The header holds the banner's space from the start. With no banner to show, give it back.
+    const giveUp = () => { target.hidden = true; target.parentElement.classList.add('no-ad'); };
     try {
       const html = await (await fetch('/', { headers: { Accept: 'text/html' } })).text();
       const slot = new DOMParser().parseFromString(html, 'text/html').querySelector('.desktop-ad-slot a');
       const image = slot && slot.querySelector('img');
-      const target = document.getElementById('rides-ad');
-      if (!slot || !image || !target || !/^https:\/\//.test(slot.getAttribute('href') || '')) return;
+      if (!slot || !image || !/^https:\/\//.test(slot.getAttribute('href') || '')) return giveUp();
       const link = document.createElement('a');
       link.href = slot.getAttribute('href');
       link.target = '_blank';
@@ -761,8 +770,7 @@
       img.width = 728; img.height = 90;
       link.append(img);
       target.append(link);
-      target.hidden = false;
-    } catch (_) { /* the page works without the banner */ }
+    } catch (_) { giveUp(); /* the page works without the banner */ }
   }
 
   async function start() {
