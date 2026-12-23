@@ -2082,3 +2082,17 @@
 - Supersedes: DEC-0107 in part — email verification, the confirmed browser, and the fixed campus meeting spots.
 - Evidence: The user's 2026-12-22 request and his four answers (emailed link only; school subdomains; keep the terminal picker; merge when tests pass). Resend's log showing both code emails "delivered" while he reported them slow to arrive.
 - Privacy waivers: none
+
+## DEC-0111 — Rides: cancel your own trip from the list
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: The reply to a post carries a cancel-only key for that trip, which the browser keeps. The Rides page shows "Cancel trip" on the poster's own trips, in the list and under "Yours", with a confirm step. A browser that has opened the emailed manage link gets the same button. The key cancels that one trip and is refused by every other action; its reply names no rider and carries no contact details. Riders who had asked or been accepted are emailed, as with any cancellation. A trip cancelled from a browser is hidden there at once, since the public list is cached for 30 seconds.
+- Rationale: The owner asked to cancel a trip directly from the Rides page. Since DEC-0110 the manage link arrives only by email, which can be slow, so a poster who made a mistake had no quick way to take the trip down. Cancelling reveals nothing, so it is safe to give to a browser whose email address was never confirmed.
+- Scope: `lib/rides-service.js` (`post`, `cancel`), `assets/rides.js`, `rides.html`, `privacy.html`, `docs/rides-operations.md`, `tests/rides-service.test.mjs`, `tests/rides-page.test.mjs`.
+- Implementation: pending
+- Recorded against HEAD: `c1911c45bc4b931bb75f021289151f44dc694d62`
+- Supersedes: DEC-0110 in part — the posting browser now holds one key, limited to cancelling.
+- Evidence: The user's 2026-12-22 request "Make it so I can also directly cancel a trip from the rides page if it is mine".
+- Privacy waivers: none

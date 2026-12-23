@@ -87,6 +87,10 @@ Anyone can type such an address, so two rules carry the weight the code used to:
   already asked, is answered like any other and does nothing, so typing an
   address never reveals whose trip it is.
 
+The one thing the posting browser does get is a **cancel-only key** for its own
+trip (DEC-0111). It can take the trip down from the list and nothing else: it
+opens no page, shows no requests, and is refused by every other action.
+
 What this does not stop: a trip posted under an address the poster cannot
 read. It is listed, nobody can manage it, and it leaves the list when it
 departs. The real owner of the address gets the email and can cancel it.

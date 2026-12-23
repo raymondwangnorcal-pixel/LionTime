@@ -39,8 +39,9 @@ test('posting needs no code: the trip is live at once and the private link goes 
 
   // Nothing proved the address is theirs, so the browser that submitted gets no key.
   const [tripId, token] = h.linkFrom(POSTER.email, 'manage');
-  assert.deepEqual(Object.keys(done.body).sort(), ['email', 'status', 'trip']);
+  assert.deepEqual(Object.keys(done.body).sort(), ['cancel', 'email', 'status', 'trip']);
   assert.ok(!JSON.stringify(done.body).includes(token), 'the reply carries no manage link');
+  assert.equal((await h.post({ action: 'manage', tripId, token: done.body.cancel.cancelToken })).status, 404, 'the cancel key is not a manage link');
   assert.equal((await h.post({ action: 'manage', tripId, token })).status, 200, 'the emailed link opens the trip');
   for (const gone of ['verify', 'resend']) assert.equal((await h.post({ action: gone })).body.error, 'unknown_action');
 });
@@ -193,6 +194,39 @@ test('cancelling removes the trip from the list and emails everyone still waitin
   assert.ok(told.every(m => /cancelled/.test(m.subject)));
   assert.equal((await h.post({ action: 'request', ...a.request })).body.poster, null);
   assert.equal((await h.postTrip({ time: '10:00' })).trip.time, '10:00', 'the poster can post again');
+});
+
+test('the browser that posted can cancel its trip with a key that does nothing else', async () => {
+  const h = createHarness();
+  const mine = await h.postTrip();
+  const other = await h.postTrip({ time: '11:00' }, rider(1));
+  await h.joinTrip(mine.trip.id);
+  const key = mine.cancel;
+  assert.deepEqual(Object.keys(key).sort(), ['cancelToken', 'tripId']);
+
+  // It opens no private page and cannot act on requests, reports or anyone else's trip.
+  for (const body of [
+    { action: 'manage', tripId: key.tripId, token: key.cancelToken },
+    { action: 'manage', ...key },
+    { action: 'decide', ...key, token: key.cancelToken, requestId: 'abcdefgh', decision: 'accept' },
+    { action: 'hide', tripId: key.tripId, token: key.cancelToken, confirm: true },
+    { action: 'cancel', tripId: other.trip.id, cancelToken: key.cancelToken },
+    { action: 'cancel', tripId: key.tripId, cancelToken: 'x'.repeat(32) },
+    { action: 'cancel', tripId: key.tripId },
+  ]) assert.equal((await h.post(body)).status, 404, JSON.stringify(body));
+  assert.equal((await h.list()).trips.length, 2);
+
+  const before = h.outbox.length;
+  const gone = await h.post({ action: 'cancel', ...key });
+  assert.equal(gone.status, 200);
+  assert.deepEqual(gone.body, { trip: { id: mine.trip.id, status: 'cancelled' } }, 'the reply names no rider and no contact details');
+  assert.deepEqual((await h.list()).trips.map(t => t.id), [other.trip.id]);
+  assert.deepEqual(h.outbox.slice(before).map(m => [m.to, /cancelled/.test(m.subject)]), [[RIDER.email, true]], 'the rider who asked is told');
+  assert.equal((await h.post({ action: 'manage', ...mine.manage })).body.trip.status, 'cancelled', 'the emailed link shows it as cancelled');
+
+  assert.deepEqual((await h.post({ action: 'cancel', ...key })).body, { trip: { id: mine.trip.id, status: 'cancelled' } }, 'cancelling twice changes nothing');
+  assert.equal(h.outbox.length, before + 1);
+  assert.equal((await h.postTrip({ time: '12:00' })).trip.time, '12:00', 'the poster can post again');
 });
 
 test('limits: two upcoming trips and five open requests per email', async () => {

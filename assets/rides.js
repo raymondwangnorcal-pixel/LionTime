@@ -104,11 +104,13 @@
   try { localStorage.removeItem('lionhour:rides:session'); } catch (_) { /* ok */ }
   function rememberMe(contact) { saved.set('me', { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.trim() }); }
 
-  /* What this browser posted or asked for. These hold no key: they only let the
-     list say "check your email" instead of offering the same trip again. */
+  /* What this browser posted, asked for or cancelled. None of these opens a
+     private page. A posted trip carries a key that can cancel it and nothing
+     else, so its poster can take it down without waiting for the email. */
   const marks = kind => saved.get(kind, []).filter(m => m && m.depMs > Date.now());
-  const mark = (kind, trip) => saved.set(kind, [...marks(kind).filter(m => m.tripId !== trip.id), { tripId: trip.id, depMs: trip.depMs }]);
-  const marked = (kind, tripId) => marks(kind).some(m => m.tripId === tripId);
+  const mark = (kind, trip, extra = {}) => saved.set(kind, [...marks(kind).filter(m => m.tripId !== trip.id), { tripId: trip.id, depMs: trip.depMs, ...extra }]);
+  const marked = (kind, tripId) => marks(kind).find(m => m.tripId === tripId);
+  const unmark = (kind, tripId) => saved.set(kind, marks(kind).filter(m => m.tripId !== tripId));
 
   /* Grants are the private links for this browser's own trips and requests. */
   function grants(kind) {
@@ -165,7 +167,8 @@
     const data = state.data;
     const mine = grants('trips');
     const asked = grants('requests');
-    const trips = data.trips.filter(t => t.direction === state.direction && (state.airport === 'All' || t.airport === state.airport));
+    // The public list is cached for half a minute, so a trip cancelled here is hidden at once.
+    const trips = data.trips.filter(t => t.direction === state.direction && (state.airport === 'All' || t.airport === state.airport) && !marked('cancelled', t.id));
     const days = [];
     for (const trip of trips) {
       let day = days.find(d => d.date === trip.date);
@@ -174,8 +177,13 @@
     }
     const toAirport = state.direction === 'to_airport';
 
-    const yours = mine.length || asked.length ? `<section class="card mine" aria-label="Your trips and requests">
+    // Trips posted from this browser whose emailed link has not been opened here yet.
+    const postedHere = marks('posted').filter(m => m.cancelToken && m.label && !myTrip(m.tripId) && !marked('cancelled', m.tripId) && data.trips.some(t => t.id === m.tripId));
+    const yours = mine.length || asked.length || postedHere.length ? `<section class="card mine" aria-label="Your trips and requests">
         <h2>Yours</h2>
+        ${postedHere.map(m => (state.confirming === `cancel-yours:${m.tripId}`
+          ? `<div class="mine-item" style="display:block"><p><strong>Cancel your ${esc(m.label)} trip?</strong> Anyone who asked to join gets an email.</p>${errorLine()}<div class="pair" style="margin-top:10px"><button type="button" class="btn" data-act="cancel-mine" data-trip="${esc(m.tripId)}" ${state.busy ? 'disabled' : ''}>Yes, cancel it</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div></div>`
+          : `<div class="mine-item"><span>Your trip: ${esc(m.label)}</span><button type="button" class="btn plain" data-act="confirm" data-what="cancel-yours:${esc(m.tripId)}" aria-label="Cancel your ${esc(m.label)} trip from your list">Cancel trip</button></div>`)).join('')}
         ${mine.map(g => `<div class="mine-item"><span>Your trip: ${esc(g.label)}</span><button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(g.tripId)}">See requests</button></div>`).join('')}
         ${asked.map(g => `<div class="mine-item"><span>Your request: ${esc(g.label)}</span><button type="button" class="btn ghost" data-act="open-request" data-trip="${esc(g.tripId)}">See request</button></div>`).join('')}
       </section>` : '';
@@ -189,15 +197,24 @@
           const badge = request || marked('asked', trip.id) ? '<span class="badge info">Requested</span>' : `<span class="badge${full ? ' quiet' : ''}">${esc(spotsLabel(trip.spotsLeft))}</span>`;
           const posted = !own && marked('posted', trip.id);
           const askedHere = !request && marked('asked', trip.id);
+          const cancelButton = `<button type="button" class="btn plain" data-act="confirm" data-what="cancel:${esc(trip.id)}" aria-label="Cancel your ${esc(headline(trip))} trip">Cancel trip</button>`;
           let action = '';
-          if (posted) action = '<span class="muted" style="text-align:right">Manage from your email</span>';
+          if (state.confirming === `cancel:${trip.id}`) {
+            return `<article class="trip">
+              <div class="trip-top"><h3>${esc(headline(trip))}</h3>${badge}</div>
+              <p style="margin-top:6px"><strong>Cancel this trip?</strong> Anyone who asked to join gets an email.</p>
+              ${errorLine()}
+              <div class="pair" style="margin-top:10px"><button type="button" class="btn" data-act="cancel-mine" data-trip="${esc(trip.id)}" ${state.busy ? 'disabled' : ''}>Yes, cancel it</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div>
+            </article>`;
+          }
+          if (own) action = `<div class="trip-actions"><button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(trip.id)}">See requests</button>${cancelButton}</div>`;
+          else if (posted) action = posted.cancelToken ? cancelButton : '<span class="muted" style="text-align:right">Manage from your email</span>';
           else if (askedHere) action = '<span class="muted" style="text-align:right">See your email</span>';
-          else if (own) action = `<button type="button" class="btn ghost" data-act="open-manage" data-trip="${esc(trip.id)}">See requests</button>`;
           else if (request) action = `<button type="button" class="btn ghost" data-act="open-request" data-trip="${esc(trip.id)}">See request</button>`;
           else if (data.enabled && !full) action = `<button type="button" class="btn" data-act="join" data-trip="${esc(trip.id)}" aria-label="Ask to join ${esc(trip.name)}'s ${esc(headline(trip))} ride">Ask to join</button>`;
           return `<article class="trip">
             <div class="trip-top"><h3>${esc(headline(trip))}</h3>${badge}</div>
-            <div class="trip-bottom"><p>${trip.meet ? `Meet at ${esc(trip.meet)}<br>` : ''}${own || posted ? 'Posted by you' : `Posted by ${esc(trip.name)}`}</p>${action}</div>
+            <div class="trip-bottom"><p>${trip.meet ? `Meet at ${esc(trip.meet)}<br>` : ''}${own ? 'Posted by you' : posted ? 'Posted by you<br>See requests from the link we emailed' : `Posted by ${esc(trip.name)}`}</p>${action}</div>
           </article>`;
         }).join('')}
       </section>`).join('');
@@ -471,7 +488,7 @@
 
   function afterPosted(body) {
     const trip = body.trip;
-    mark('posted', trip);
+    mark('posted', trip, body.cancel ? { cancelToken: body.cancel.cancelToken, label: `${headline(trip)}, ${dayTitle(trip.date)}` } : {});
     if (!state.data.trips.some(t => t.id === trip.id)) state.data.trips.push(trip);
     state.data.trips.sort((a, b) => a.depMs - b.depMs);
     state.form = { ...state.form, date: '', time: '', meet: '', note: '' };
@@ -601,14 +618,33 @@
       } else state.error = problem(body);
       return render();
     }
+    if (name === 'cancel-mine') {
+      const tripId = el.dataset.trip;
+      const own = myTrip(tripId);
+      const posted = marked('posted', tripId);
+      const key = own ? { tripId, token: own.token } : { tripId, cancelToken: posted && posted.cancelToken };
+      state.busy = true; state.error = null; render();
+      const { ok, body } = await call('cancel', key);
+      state.busy = false;
+      if (!ok) { state.error = problem(body); return render(); }
+      const trip = state.data.trips.find(t => t.id === tripId);
+      if (trip) mark('cancelled', trip);
+      state.data.trips = state.data.trips.filter(t => t.id !== tripId);
+      dropGrant('trips', tripId);
+      unmark('posted', tripId);
+      return go('list', { notice: '<strong>Your trip is cancelled.</strong> It is off the list, and anyone who asked to join gets an email.' });
+    }
     if (name === 'cancel-yes') {
       state.busy = true; render();
       const { ok, body } = await call('cancel', state.manage.grant);
       state.busy = false; state.confirming = null;
       if (ok) {
         state.manage.data = body;
+        const gone = state.data.trips.find(t => t.id === body.trip.id);
+        if (gone) mark('cancelled', gone);
         state.data.trips = state.data.trips.filter(t => t.id !== body.trip.id);
         dropGrant('trips', body.trip.id);
+        unmark('posted', body.trip.id);
       } else state.error = problem(body);
       return render();
     }
