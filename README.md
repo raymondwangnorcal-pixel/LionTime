@@ -29,6 +29,7 @@ and the sitemap.
 - [Dining menus operations](docs/dining-menus-operations.md)
 - [Recreation hours operations](docs/recreation-hours-operations.md)
 - [Student services operations](docs/student-services-hours-operations.md)
+- [Rides operations](docs/rides-operations.md)
 
 Production publishing credentials belong in Vercel or GitHub secrets. Never
 commit local environment files, scrape evidence, credentials, or personal

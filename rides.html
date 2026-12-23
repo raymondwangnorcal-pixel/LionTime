@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no">
+<title>Share a Ride to the Airport | LionHour</title>
+<link rel="icon" type="image/png" href="/assets/lionhour-favicon.png">
+<link rel="canonical" href="https://lionhour.com/rides">
+<meta name="description" content="Columbia and Barnard students: post an airport trip or join someone else's and split the car.">
+<!-- Kept out of search until the Rides tab is added to the main site. Remove at launch. -->
+<meta name="robots" content="noindex">
+<!-- No Google Analytics on this page: private links and contact details pass through it. -->
+
+<style>
+  :root {
+    --columbia-blue: #1D4F91; --columbia-deep: #163d70; --columbia-pale: #B9D9EB;
+    --bg: #F0F4F8; --surface: #FFFFFF; --text: #1a1a2e; --text-secondary: #5a6278;
+    --hairline: #e4e9ef; --field: #8d99a8;
+    --good-bg: #dcfce7; --good-ink: #14532d; --info-bg: #dbe8f6; --info-ink: #14406f;
+    --quiet-bg: #e8ebef; --quiet-ink: #4b5263; --bad-ink: #b91c1c;
+    --shadow: 0 1px 3px rgba(0,0,0,0.09); --radius: 12px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { overflow-x: hidden; overflow-x: clip; max-width: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh; font-size: 14px; line-height: 1.45;
+  }
+  a { color: var(--columbia-blue); }
+  button, input, select { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  /* ── Header and tabs, matching the main site ── */
+  .header { background: linear-gradient(135deg, var(--columbia-blue) 0%, var(--columbia-deep) 100%); color: #fff; padding: 11px 16px; display: flex; flex-direction: column; gap: 9px; }
+  .header-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; max-width: 1200px; margin: 0 auto; }
+  .site-title { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.25px; color: #fff; text-decoration: none; }
+  .site-title span { color: var(--columbia-pale); font-weight: 400; }
+  .header-link { color: #fff; font-size: 0.82rem; font-weight: 600; text-underline-offset: 0.18rem; }
+  .ad-slot { width: 100%; max-width: 520px; aspect-ratio: 728 / 90; align-self: center; background: #171717; overflow: hidden; }
+  .ad-slot a, .ad-slot img { display: block; width: 100%; height: 100%; }
+  .ad-slot img { object-fit: cover; }
+  .tabs { background: #fff; border-bottom: 1px solid var(--hairline); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs-inner { display: flex; width: max-content; margin: 0 auto; padding: 0 6px; }
+  .tab { padding: 13px 7px 11px; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
+  .tab:hover { color: var(--columbia-blue); }
+  .tab.active { color: var(--columbia-blue); border-bottom-color: var(--columbia-blue); }
+  @media (min-width: 621px) { .site-title { font-size: 1.9rem; } .header-link { font-size: 1rem; } .tab { font-size: 0.84rem; padding: 13px 14px 11px; } }
+
+  /* ── Page ── */
+  main { max-width: 760px; margin: 0 auto; padding: 18px 16px 32px; }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+  h1 { font-size: 21px; line-height: 1.2; }
+  h1:focus { outline: none; }
+  .sub { margin-top: 4px; color: var(--text-secondary); }
+  .muted { color: var(--text-secondary); font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .card h2 { font-size: 16px; }
+
+  .btn { min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--columbia-blue); color: #fff; font-weight: 700; cursor: pointer; }
+  .btn:hover { background: var(--columbia-deep); }
+  .btn.big { min-height: 48px; border-radius: 24px; font-size: 15px; }
+  .btn.ghost { background: #fff; color: var(--columbia-blue); border: 1.5px solid var(--columbia-blue); }
+  .btn.plain { background: #fff; color: var(--text); border: 1px solid var(--field); font-weight: 600; }
+  .btn[disabled] { opacity: 0.55; cursor: default; }
+  .link { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; min-height: 44px; border: 0; padding: 0; background: none; color: var(--columbia-blue); font-weight: 600; cursor: pointer; text-decoration: none; }
+  .link.quiet { color: var(--text-secondary); font-weight: 400; font-size: 13px; text-decoration: underline; }
+  .link.danger { color: var(--bad-ink); text-decoration: underline; }
+  :focus-visible { outline: 2px solid #75AADB; outline-offset: 2px; }
+
+  .pills { display: flex; gap: 8px; }
+  .pill { flex: 1 1 0; min-height: 44px; padding: 0 4px; border: 1px solid var(--field); border-radius: 22px; background: #fff; color: #3f475a; font-weight: 600; cursor: pointer; }
+  .pill.square { border-radius: 8px; }
+  .pill[aria-pressed="true"] { background: var(--columbia-blue); border-color: var(--columbia-blue); color: #fff; }
+  .filter .pill { max-width: 120px; }
+  .group-label { font-size: 15px; font-weight: 600; }
+
+  /* ── Trip list ── */
+  .day { border-radius: var(--radius); overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
+  .day-head { display: flex; align-items: center; justify-content: space-between; background: var(--columbia-blue); color: #fff; padding: 10px 16px; }
+  .day-head h2 { font-size: 16px; }
+  .day-head span { font-size: 13px; color: #e3edf7; }
+  .trip { padding: 14px 16px; border-bottom: 1px solid #d5dde6; }
+  .trip:last-child { border-bottom: 0; }
+  .trip-top, .trip-bottom { display: flex; justify-content: space-between; gap: 12px; }
+  .trip-top { align-items: center; }
+  .trip-bottom { align-items: flex-end; margin-top: 6px; }
+  .trip h3 { font-size: 18px; line-height: 1.3; }
+  .trip p { font-size: 14.5px; line-height: 1.55; color: #3f475a; }
+  .trip .btn { flex: none; padding: 0 16px; }
+  .badge { flex: none; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 20px; white-space: nowrap; background: var(--good-bg); color: #166534; }
+  .badge.info { background: var(--info-bg); color: var(--info-ink); }
+  .badge.quiet { background: var(--quiet-bg); color: var(--quiet-ink); }
+  .empty { padding: 28px 16px; text-align: center; background: var(--surface); border-radius: var(--radius); color: var(--text-secondary); }
+  .mine { display: flex; flex-direction: column; gap: 8px; }
+  .mine-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+  /* ── Chosen trip ── */
+  .chosen { border-radius: var(--radius); overflow: hidden; background: var(--surface); border: 2px solid var(--columbia-blue); }
+  .chosen-head { background: var(--columbia-blue); color: #fff; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .chosen-head small { display: block; font-size: 13px; color: #e3edf7; }
+  .chosen-head strong { display: block; font-size: 30px; line-height: 1.1; }
+  .chosen-head .when strong { font-size: 22px; line-height: 1.3; }
+  .chosen-head .when { text-align: right; }
+  .facts { padding: 14px 16px; display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .facts dt { color: var(--text-secondary); }
+  .facts dd.strong { font-weight: 600; }
+
+  /* ── Forms ── */
+  label, .field { display: flex; flex-direction: column; gap: 5px; font-weight: 600; min-width: 0; }
+  input, select { min-height: 44px; width: 100%; border: 1px solid var(--field); border-radius: 8px; padding: 0 12px; font-weight: 400; font-size: 16px; background: #fff; }
+  input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--bad-ink); border-width: 2px; }
+  .code { min-height: 52px; font-weight: 600; font-size: 24px; letter-spacing: 6px; }
+  .req { color: var(--bad-ink); }
+  .two { display: flex; gap: 10px; }
+  .two > * { flex: 1; }
+  .error { font-weight: 600; color: var(--bad-ink); }
+  .notice { padding: 12px; border-radius: 8px; background: var(--good-bg); color: var(--good-ink); }
+  .notice.info { background: var(--info-bg); color: var(--info-ink); }
+  .notice.quiet { background: var(--quiet-bg); color: var(--quiet-ink); }
+  .contact { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+  .contact a { display: block; text-decoration: none; }
+
+  /* ── Requests ── */
+  .request { padding: 14px 16px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 10px; }
+  .request:last-child { border-bottom: 0; }
+  .pair { display: flex; gap: 8px; }
+  .pair .btn { flex: 1; max-width: 160px; }
+
+  .footer { text-align: center; padding: 1.5rem; color: var(--text-secondary); font-size: 0.78rem; border-top: 1px solid var(--hairline); background: #fff; }
+  .footer a { text-decoration: none; }
+  .footer a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<script>
+/* Private links arrive as /rides#manage=… The secret is read once and removed from
+   the address bar before anything else on the page (including analytics) can see it. */
+window.__ridesLink = location.hash.slice(1);
+if (window.__ridesLink) history.replaceState(null, '', location.pathname);
+</script>
+
+<header class="header">
+  <aside class="ad-slot" id="rides-ad" aria-label="Advertisement slot" hidden></aside>
+  <div class="header-row">
+    <a class="site-title" href="/">Lion<span>Hour</span></a>
+    <a class="header-link" href="https://docs.google.com/forms/d/e/1FAIpQLSdpToXB8tdcgGGDQYynTmuKIf2JU-3d3ojvyx7o9GIn8mRSSg/viewform?usp=publish-editor" target="_blank" rel="noopener noreferrer">Feedback</a>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Category">
+  <div class="tabs-inner">
+    <a class="tab" href="/">All</a>
+    <a class="tab" href="/?cat=dining">Dining</a>
+    <a class="tab" href="/?cat=library">Libraries</a>
+    <a class="tab" href="/?cat=cafe">Cafes</a>
+    <a class="tab" href="/?cat=fitness">Fitness</a>
+    <a class="tab" href="/?cat=student">Services</a>
+    <a class="tab active" href="/rides" aria-current="page">Rides</a>
+  </div>
+</nav>
+
+<script>
+/* On narrow phones the tab row scrolls; make sure the Rides tab starts in view. */
+(function () { var tabs = document.querySelector('.tabs'); if (tabs) tabs.scrollLeft = tabs.scrollWidth; }());
+</script>
+
+<main id="rides-app">
+  <p class="empty">Loading trips…</p>
+  <noscript><p class="empty">Rides needs JavaScript turned on.</p></noscript>
+</main>
+
+<footer class="footer">
+  <div>LionHour · <a href="https://lionhour.com">lionhour.com</a> · All times Eastern · <a href="/privacy.html">Privacy Policy</a></div>
+  <div style="margin-top:0.45rem">LionHour is a <a href="https://gaplesslabs.com">Gapless Labs</a> product and is not run by Columbia or Barnard.</div>
+</footer>
+
+<script src="/assets/rides.js"></script>
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
+</body>
+</html>
