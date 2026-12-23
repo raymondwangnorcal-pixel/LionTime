@@ -2138,3 +2138,17 @@
 - Supersedes: DEC-0111 in part — Cancel trip is offered under "Yours" only, no longer in the list row as well.
 - Evidence: The user's 2026-12-22 screenshot of the Rides page and request; a browser test that compares the position and size of the title, banner and links on `/rides` and `/` at 1280, 760 and 390px.
 - Privacy waivers: none
+
+## DEC-0115 — Rides: make the "Yours" section stand out
+
+- Date: 2026-12-22
+- Owner: user
+- Status at record: active
+- Decision: The section listing a person's own trips and requests is tinted pale blue and outlined in Columbia blue, with a titled header ("Your trip", "Your trips and requests") beside a person icon in place of the small grey "YOURS" label. Each trip or request is a white row inside it with larger type. On phones the row's buttons span its width. What the section does is unchanged.
+- Rationale: The owner asked for the section to be more obvious on phone and desktop. As a white card with a small grey label it looked like one more row of the public list.
+- Scope: `rides.html` (styles), `assets/rides.js` (`viewList`).
+- Implementation: pending
+- Recorded against HEAD: `6a849bb5bb9985192cb359b2b4d7b45d52190f62`
+- Supersedes: none
+- Evidence: The user's 2026-12-22 screenshot of the section and request.
+- Privacy waivers: none

@@ -19,6 +19,7 @@
   const BACK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 8H3M7.5 3.5L3 8l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
   const STAR = ' <span class="req" aria-hidden="true">*</span>';
   const NEXT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M8.5 3.5L13 8l-4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  const PERSON = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="4.4" r="2.6" fill="currentColor"></circle><path d="M1.8 12.6c0-2.9 2.3-4.6 5.2-4.6s5.2 1.7 5.2 4.6z" fill="currentColor"></path></svg>';
   const TICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
   /* A plane seen from above, tilted up for leaving and down for arriving. */
   const plane = degrees => `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${degrees}deg)"><path fill="currentColor" d="M3 12c0-.83.67-1.5 1.5-1.5h4.9L6.6 4h2.3l5 6.5h4.4c1.5 0 2.7.67 2.7 1.5s-1.2 1.5-2.7 1.5h-4.4l-5 6.5H6.6l2.8-6.5H4.5C3.67 13.5 3 12.83 3 12z"></path></svg>`;
@@ -201,8 +202,12 @@
       const [what, ...when] = String(label).split(', ');
       return `<div class="mine-item"><div class="mine-text"><strong>${esc(what)}</strong><span class="muted">${esc(when.join(', '))} · ${detail}</span></div>${actions ? `<div class="mine-actions">${actions}</div>` : ''}</div>`;
     };
+    const yoursTitle = [
+      myTrips.length ? (myTrips.length === 1 ? 'Your trip' : 'Your trips') : '',
+      myRequests.length ? (myRequests.length === 1 ? 'request' : 'requests') : '',
+    ].filter(Boolean).join(' and ').replace(/^request/, 'Your request');
     const yours = myTrips.length || myRequests.length ? `<section class="card mine" aria-label="Your trips and requests">
-        <h2>Yours</h2>
+        <h2><span class="dot">${PERSON}</span>${yoursTitle}</h2>
         ${myTrips.map(t => (state.confirming === `cancel:${t.tripId}`
           ? `<div class="mine-item confirm"><p><strong>Cancel your ${esc(t.label)} trip?</strong> Anyone who asked to join gets an email.</p>${errorLine()}<div class="pair"><button type="button" class="btn" data-act="cancel-mine" data-trip="${esc(t.tripId)}" ${state.busy ? 'disabled' : ''}>Yes, cancel it</button><button type="button" class="btn plain" data-act="confirm-no">Keep it</button></div></div>`
           : item(t.label, t.open ? 'Posted by you' : 'Requests come by email', [
