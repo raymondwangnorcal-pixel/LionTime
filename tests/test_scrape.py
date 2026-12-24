@@ -130,10 +130,10 @@ class ScraperContractTests(unittest.TestCase):
             {"2026-05-25", "2026-06-19", "2026-09-07"},
         )
 
-    def test_rejects_barnard_holiday_rows_without_a_valid_year_and_weekday(self):
-        missing_year = BeautifulSoup(
+    def test_rejects_barnard_holiday_rows_with_a_stale_year_or_wrong_weekday(self):
+        stale_year = BeautifulSoup(
             """
-            <h2>Summer Hours</h2>
+            <h2>Summer 2020 Hours</h2>
             <h2>Upcoming Holidays and Library Closures</h2>
             <table><tr><th>Library Closed</th></tr><tr><td>Monday, September 7</td></tr></table>
             """,
@@ -141,7 +141,7 @@ class ScraperContractTests(unittest.TestCase):
         )
         with self.assertRaises(ScheduleParseError):
             extract_barnard_holiday_closures(
-                missing_year,
+                stale_year,
                 datetime.fromisoformat("2026-08-20T12:00:00-04:00"),
             )
 
@@ -158,6 +158,39 @@ class ScraperContractTests(unittest.TestCase):
                 wrong_weekday,
                 datetime.fromisoformat("2026-08-20T12:00:00-04:00"),
             )
+
+    def test_extracts_barnard_holiday_closures_when_heading_has_no_year(self):
+        # The live page's period heading ("Reading and Finals Period (December
+        # 15 - December 23)") no longer carries a year at all, so the weekday
+        # check against the scrape's reference date is what bounds the result.
+        soup = BeautifulSoup(
+            (FIXTURES / "barnard-library-holidays-2026-12-16.html").read_text(),
+            "html.parser",
+        )
+        closures = extract_barnard_holiday_closures(
+            soup,
+            datetime.fromisoformat("2026-12-16T12:00:00-05:00"),
+        )
+        self.assertEqual(
+            closures,
+            {
+                "2026-09-07",
+                "2026-11-03",
+                "2026-11-26",
+                "2026-11-27",
+                "2026-12-24",
+                "2026-12-25",
+                "2026-12-26",
+                "2026-12-27",
+                "2026-12-28",
+                "2026-12-29",
+                "2026-12-30",
+                "2026-12-31",
+                "2027-01-01",
+                "2027-01-02",
+                "2027-01-03",
+            },
+        )
 
     def test_builds_exact_current_and_upcoming_week_ranges(self):
         date_hours = {
