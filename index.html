@@ -1087,6 +1087,7 @@
 </footer>
 </div><!-- .page-wrap -->
 
+<script src="assets/break-hours.js"></script>
 <script src="assets/library-hours.js"></script>
 <script src="assets/dining-hours.js"></script>
 <script src="assets/dining-vote.js"></script>
@@ -1383,6 +1384,10 @@ function dayHours(venue, dow) {
 }
 
 function sourceStatus(venue, dow) {
+  // While a venue is on the dated break table (no live hours), that table's
+  // closure or "need verification" text for the day stands in for a live status.
+  const breakStatus = globalThis.LionHourBreakHours?.statusFor(venue, dow);
+  if (breakStatus !== undefined) return breakStatus;
   const value = venue.sourceStatuses?.[((dow % 7) + 7) % 7];
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
@@ -2082,11 +2087,17 @@ function configureAboutDismissal(about, eventTarget, scrollTarget = eventTarget)
 
 configureAboutDismissal(document.getElementById('about-details'), document, window);
 
+/* "winter break hours, checked Dec 30" while venues in these categories are on
+   the dated break table; empty once live hours or the regular schedule apply. */
+function breakHoursSummary(categories) {
+  return window.LionHourBreakHours ? LionHourBreakHours.summary(VENUES, categories) : '';
+}
+
 function setLibraryHoursStatus(status) {
   const element = document.getElementById('library-hours-status');
   element.dataset.kind = status.kind;
   if (status.kind === 'fallback') {
-    element.textContent = 'Library hours: embedded fallback · Verify before you go';
+    element.textContent = `Library hours: ${breakHoursSummary(['library']) || 'embedded fallback'} · Verify before you go`;
     return;
   }
   const generated = status.generatedDisplay
@@ -2104,7 +2115,7 @@ function setDiningHoursStatus(status) {
   const element = document.getElementById('dining-hours-status');
   element.dataset.kind = status.kind;
   if (status.kind === 'fallback') {
-    element.textContent = 'Dining hours: embedded fallback · Verify before you go';
+    element.textContent = `Dining hours: ${breakHoursSummary(['dining', 'cafe']) || 'embedded fallback'} · Verify before you go`;
     return;
   }
   const generated = new Date(status.generated).toLocaleString('en-US', {
@@ -2127,7 +2138,7 @@ function setRecreationHoursStatus(status) {
   const element = document.getElementById('recreation-hours-status');
   element.dataset.kind = status.kind;
   if (status.kind === 'fallback') {
-    element.textContent = 'Recreation hours: embedded fallback · Verify before you go';
+    element.textContent = `Recreation hours: ${breakHoursSummary(['fitness']) || 'embedded fallback'} · Verify before you go`;
     return;
   }
   const generated = new Date(status.generated).toLocaleString('en-US', {
@@ -2143,7 +2154,7 @@ function setStudentServicesHoursStatus(status) {
   const element = document.getElementById('student-services-hours-status');
   element.dataset.kind = status.kind;
   if (status.kind === 'fallback') {
-    element.textContent = 'Student Life hours: embedded fallback · 0 of 4 sources live';
+    element.textContent = `Student Life hours: ${breakHoursSummary(['student']) || 'embedded fallback'} · 0 of 4 sources live`;
     return;
   }
   const generated = new Date(status.generated).toLocaleString('en-US', {
@@ -2166,14 +2177,43 @@ function easternISODate() {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+/* Live library hours cover this Sunday-to-Saturday week only, and the page
+   reuses those weekdays for next week. During a break, take the days after
+   Saturday from the dated break table instead. */
+function extendLibraryBreakHours(result, today) {
+  if (!result?.applied || !window.LionHourBreakHours) return;
+  const libraries = VENUES.filter(venue => venue.cat === 'library');
+  if (LionHourBreakHours.extendPastWeek(libraries, today).length) render();
+}
+
+/* A page left open past midnight: move venues still on the break table to the new day. */
+function moveBreakHoursToNewDay() {
+  const today = easternISODate();
+  if (today === breakHoursDay || !window.LionHourBreakHours) return;
+  breakHoursDay = today;
+  if (LionHourBreakHours.refresh(VENUES, today).length) render();
+}
+
+/* Dated break hours go on before the first paint, so a live feed that is down
+   during a break shows the break's hours and not the regular term schedule.
+   Each live feed that loads replaces them for its own venues. */
+let breakHoursDay = easternISODate();
+if (window.LionHourBreakHours && LionHourBreakHours.apply(VENUES, breakHoursDay).length) {
+  // Name the break hours in the status lines at once; a live feed that loads rewrites its own line.
+  for (const setStatus of [setLibraryHoursStatus, setDiningHoursStatus, setRecreationHoursStatus, setStudentServicesHoursStatus]) {
+    setStatus({ kind: 'fallback' });
+  }
+}
+
 render();
 if (window.LionHourLibraryHours) {
+  const libraryDay = easternISODate();
   LionHourLibraryHours.hydrate({
     venues: VENUES,
     render,
     setStatus: setLibraryHoursStatus,
-    today: easternISODate(),
-  });
+    today: libraryDay,
+  }).then(result => extendLibraryBreakHours(result, libraryDay));
 }
 if (window.LionHourDiningHours) {
   LionHourDiningHours.hydrate({
@@ -2212,6 +2252,7 @@ if (window.LionHourDiningVote) {
 // tab is open. (A leftover interval for the removed header clock used to throw here,
 // so this line never ran.)
 setInterval(render, 60000);
+setInterval(moveBreakHoursToNewDay, 60000);
 </script>
 
 <script src="assets/recreation-hours.js"></script>

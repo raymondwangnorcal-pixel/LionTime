@@ -130,21 +130,8 @@ class ScraperContractTests(unittest.TestCase):
             {"2026-05-25", "2026-06-19", "2026-09-07"},
         )
 
-    def test_rejects_barnard_holiday_rows_without_a_valid_year_and_weekday(self):
-        missing_year = BeautifulSoup(
-            """
-            <h2>Summer Hours</h2>
-            <h2>Upcoming Holidays and Library Closures</h2>
-            <table><tr><th>Library Closed</th></tr><tr><td>Monday, September 7</td></tr></table>
-            """,
-            "html.parser",
-        )
-        with self.assertRaises(ScheduleParseError):
-            extract_barnard_holiday_closures(
-                missing_year,
-                datetime.fromisoformat("2026-08-20T12:00:00-04:00"),
-            )
-
+    def test_rejects_barnard_holiday_rows_with_an_incorrect_weekday(self):
+        # September 7 is a Monday in 2026, so "Tuesday" is wrong for the year the heading names.
         wrong_weekday = BeautifulSoup(
             """
             <h2>Summer 2026 Hours</h2>
@@ -158,6 +145,75 @@ class ScraperContractTests(unittest.TestCase):
                 wrong_weekday,
                 datetime.fromisoformat("2026-08-20T12:00:00-04:00"),
             )
+
+        # With no year in the heading the candidates are 2025, 2026 and 2027, where
+        # September 7 is a Sunday, a Monday and a Tuesday. "Wednesday" matches none.
+        no_year_wrong_weekday = BeautifulSoup(
+            """
+            <h2>Summer Hours</h2>
+            <h2>Upcoming Holidays and Library Closures</h2>
+            <table><tr><th>Library Closed</th></tr><tr><td>Wednesday, September 7</td></tr></table>
+            """,
+            "html.parser",
+        )
+        with self.assertRaises(ScheduleParseError):
+            extract_barnard_holiday_closures(
+                no_year_wrong_weekday,
+                datetime.fromisoformat("2026-08-20T12:00:00-04:00"),
+            )
+
+    def test_rejects_barnard_holiday_heading_naming_a_distant_year(self):
+        stale = BeautifulSoup(
+            """
+            <h2>Summer 2020 Hours</h2>
+            <h2>Upcoming Holidays and Library Closures</h2>
+            <table><tr><th>Library Closed</th></tr><tr><td>Monday, September 7</td></tr></table>
+            """,
+            "html.parser",
+        )
+        with self.assertRaises(ScheduleParseError):
+            extract_barnard_holiday_closures(
+                stale,
+                datetime.fromisoformat("2026-08-20T12:00:00-04:00"),
+            )
+
+    def test_resolves_barnard_holiday_rows_by_weekday_when_the_heading_has_no_year(self):
+        no_year = BeautifulSoup(
+            """
+            <h2>Summer Hours</h2>
+            <h2>Upcoming Holidays and Library Closures</h2>
+            <table><tr><th>Library Closed</th></tr><tr><td>Monday, September 7</td></tr></table>
+            """,
+            "html.parser",
+        )
+        self.assertEqual(
+            extract_barnard_holiday_closures(
+                no_year,
+                datetime.fromisoformat("2026-08-20T12:00:00-04:00"),
+            ),
+            {"2026-09-07"},
+        )
+
+    def test_extracts_barnard_winter_closures_before_and_after_new_year(self):
+        # Barnard's page as captured on 2026-12-23: the heading above the closure
+        # table is "Intersession (January 4 - January 18)", with no year.
+        html = (FIXTURES / "barnard-library-holidays-2026-12-23.html").read_text()
+        expected = {
+            "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27",
+            "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
+            "2027-01-01", "2027-01-02", "2027-01-03",
+            "2027-01-18",
+            "2027-05-31",
+        }
+        # The same page must give the same dates whether it is read in December
+        # or after the year has turned, while the winter closure is still running.
+        for reference in ("2026-12-23T12:00:00-05:00", "2026-12-30T12:00:00-05:00", "2027-01-02T12:00:00-05:00"):
+            with self.subTest(reference=reference):
+                closures = extract_barnard_holiday_closures(
+                    BeautifulSoup(html, "html.parser"),
+                    datetime.fromisoformat(reference),
+                )
+                self.assertEqual(closures, expected)
 
     def test_builds_exact_current_and_upcoming_week_ranges(self):
         date_hours = {
