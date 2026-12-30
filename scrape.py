@@ -313,7 +313,18 @@ def extract_barnard_holiday_closures(
     soup: BeautifulSoup,
     reference_date: datetime,
 ) -> set[str]:
-    """Return exact ISO closure dates from Barnard's year-bounded holiday table."""
+    """Return exact ISO closure dates from Barnard's holiday table.
+
+    A closure row never prints its year ("Monday, January 18"), so each row's year
+    is the one that makes its stated weekday correct. The candidate years come
+    from the schedule heading above the table when it names one ("Summer 2026
+    Hours"). Barnard also posts headings with no year ("Intersession (January 4 -
+    January 18)"); then the candidates are last year, this year and next year.
+    Within three consecutive years a month, day and weekday match at most one, so
+    a row still resolves to a single date, and a row whose weekday matches none
+    is rejected as before. Last year is included so that a winter closure which
+    began in December still resolves when the page is read in early January.
+    """
     holiday_heading = next(
         (
             heading
@@ -335,7 +346,9 @@ def extract_barnard_holiday_closures(
         for value in re.findall(r"\b20\d{2}\b", schedule_heading.get_text(" ", strip=True) if schedule_heading else "")
     }
     reference_year = reference_date.astimezone(EASTERN).year
-    if not years or not any(abs(year - reference_year) <= 1 for year in years):
+    if not years:
+        years = {reference_year - 1, reference_year, reference_year + 1}
+    elif not any(abs(year - reference_year) <= 1 for year in years):
         raise ScheduleParseError("Barnard holiday closures are not bounded to the current schedule year")
 
     table = holiday_heading.find_next("table")

@@ -2166,3 +2166,32 @@
 - Supersedes: none
 - Evidence: The user's 2026-12-22 request "Add a preview image just for the rides page when I paste the link".
 - Privacy waivers: none
+
+## DEC-0117 — Resolve Barnard holiday rows by weekday when the schedule heading has no year
+
+- Date: 2026-12-30
+- Owner: shared
+- Status at record: active
+- Decision: `extract_barnard_holiday_closures` takes its candidate years from the schedule heading above the closure table when that heading names one. When it names none, the candidates are last year, this year and next year, and each row's stated weekday picks the year. A row whose weekday matches no candidate is still rejected, and so is a heading that names a year more than one away from today.
+- Rationale: Barnard replaced "Fall 2026 Hours" with "Intersession (January 4 - January 18)". With no year in the heading the parser rejected the whole page, Barnard counted as a failed library, and no library snapshot published from 2026-12-15, so every library fell back to term hours through winter break. Within three consecutive years a month, day and weekday match at most one year, so rows still resolve to exact dates. Last year is a candidate so that "Thursday, December 24 - Sunday, January 3" still resolves when read on January 1-3; the autofix proposal in PR #65 used this year and next year only and would have failed again on those days.
+- Scope: `scrape.py`, `tests/test_scrape.py`, `tests/fixtures/barnard-library-holidays-2026-12-23.html` (captured by the autofix workflow).
+- Implementation: pending
+- Recorded against HEAD: `8643e98598f0f569bed39e454b1ea12d6d99a03a`
+- Supersedes: the year-bounded heading requirement in DEC-0033's implementation; PR #65.
+- Evidence: Library workflow log, every run since 2026-12-15: "Failed to parse Barnard holiday hours: Barnard holiday closures are not bounded to the current schedule year". A run of the patched scraper against the live pages on 2026-12-30 exits 0 and matches the official calendars for all seven libraries for December 27 - January 2.
+- Privacy waivers: none
+
+## DEC-0118 — Dated break hours stand in when a live feed is down
+
+- Date: 2026-12-30
+- Owner: user
+- Status at record: active
+- Decision: `assets/break-hours.js` holds, by date, what each official page published for winter break 2026-27 for all 44 venues. `index.html` writes the next seven days of it onto each venue before the first render. A live feed that loads replaces it for that feed's venues; the table is trusted only while `venue.hours` is still the object it wrote. Where a page publishes no break hours (Joe Coffee, Brewpunk, the bookstore after January 3, Cafe East after January 3, Lerner on January 18, Columbia Health on January 18) the day reads "Hours need verification" and is not guessed. After the table's last date it does nothing. For libraries, whose live feed covers one Sunday-to-Saturday week, the table also supplies the days after Saturday once live hours are on. The status lines read "winter break hours, checked Dec 30" in place of "embedded fallback" while the table is in use.
+- Rationale: The owner reported on 2026-12-28 that every category's hours were wrong for winter break. The embedded weekly hours are the term schedule, and all four feeds were down: the library scraper since 2026-12-15 (DEC-0117) and the dining, recreation and student-services workflows since 2026-12-16 to 12-18 because the self-hosted Mac runner stopped picking up jobs. The page showed John Jay, Dodge and Lerner open on term hours and Butler open 24 hours while they were closed or on reduced hours. Weekly hours cannot express a break, and live feeds can fail exactly then.
+- Scope: `assets/break-hours.js` (new), `index.html` (script tag, `sourceStatus`, status-line fallbacks, startup), `tests/break-hours.test.mjs` (new). Milstein, Barnard Dining, Barnard Fitness and Faculty House 4th keep their fail-closed embedded hours (DEC-0033/DEC-0034); the table gives them dated official closures and hours only inside its date range.
+- Upkeep: the table is a snapshot read on its `CHECKED` date. Replace its rules before each break, and correct it if an official page changes; the live feeds remain the source of truth whenever they run.
+- Implementation: pending
+- Recorded against HEAD: `8643e98598f0f569bed39e454b1ea12d6d99a03a`
+- Supersedes: none
+- Evidence: Official pages read in the owner's browser on 2026-12-28 and 2026-12-30: dining.columbia.edu/news/winter-break-2026-operating-hours, hours.library.columbia.edu (seven calendars, December and January), library.barnard.edu/visit/hours, dineoncampus.com/barnard/hours-of-operation (four weeks), perec.columbia.edu, barnard.edu/lefrak-center/physical-well-being, lernerhall.columbia.edu, mailservices.columbia.edu, health.columbia.edu, columbia.bncollege.com, joecoffeecompany.com (three pages).
+- Privacy waivers: none
