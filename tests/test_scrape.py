@@ -504,6 +504,38 @@ class ScraperContractTests(unittest.TestCase):
         )
         self.assertTrue(entry["scrapeFailed"])
 
+    def test_barnard_holiday_closure_surfaces_a_date_missing_from_the_primary_calendar(self):
+        # 2027-01-03 (Sunday) starts the week after 2027-01-02 (Saturday). The
+        # primary calendar page has no cell at all for that Sunday, only for the
+        # surrounding Saturdays, which used to make the closure on that date
+        # invisible: dates_to_weekly_schedule skipped the whole week because
+        # nothing in date_hours fell inside it.
+        primary = BeautifulSoup(
+            """
+            <table><tr>
+              <td><div class="fulldate">2027-01-02</div><div class="day-hours">10:00AM-6:00PM</div></td>
+              <td><div class="fulldate">2027-01-09</div><div class="day-hours">10:00AM-6:00PM</div></td>
+            </tr></table>
+            """,
+            "html.parser",
+        )
+        holiday = BeautifulSoup(
+            (FIXTURES / "barnard-library-holidays-2027-01-02.html").read_text(),
+            "html.parser",
+        )
+        definition = next(item for item in DISPLAYED_LIBRARIES if item["id"] == "barnard")
+        entry = scrape_library(
+            definition,
+            datetime.fromisoformat("2027-01-02T12:00:00-05:00"),
+            fetcher=lambda slug, date=None: primary,
+            holiday_fetcher=lambda: holiday,
+        )
+        current = next(s for s in entry["schedules"] if s["label"] == "Current")
+        upcoming = next(s for s in entry["schedules"] if s["label"] == "Upcoming")
+        self.assertIsNone(current["hours"]["6"])  # 2027-01-02, Saturday, closed for Winter Holiday
+        self.assertIsNone(upcoming["hours"]["0"])  # 2027-01-03, Sunday, closed for Winter Holiday
+        self.assertEqual(upcoming["hours"]["6"], {"open": "10:00", "close": "18:00"})  # 2027-01-09, regular Saturday hours
+
     def test_invalid_payload_is_not_written(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "hours.json"

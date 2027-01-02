@@ -563,6 +563,12 @@ def scrape_library(
             date_value: None if date_value in holiday_closures else interval
             for date_value, interval in date_hours.items()
         }
+        # A closure date with no cell on the primary calendar page (e.g. the first
+        # day of a week Columbia hasn't rendered yet) was silently dropped: it
+        # never became a date_hours key, so dates_to_weekly_schedule saw nothing
+        # for that week and skipped it, reading the closure notice right past it.
+        for date_value in holiday_closures:
+            date_hours.setdefault(date_value, None)
     if temporarily_closed and any(interval is not None for interval in date_hours.values()):
         # A closure phrase on a page whose calendar still lists open days is a
         # dated closure, not a temporary closure of the whole library: NoCo's
